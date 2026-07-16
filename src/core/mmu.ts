@@ -1,4 +1,5 @@
 import type { Cartridge } from "./types";
+import { Joypad } from "./joypad";
 import { Ppu, PPU_REGISTER } from "./ppu";
 import { Timer, TIMER_REGISTER } from "./timer";
 
@@ -20,6 +21,7 @@ const IO_END = 0xff7f;
 const HRAM_START = 0xff80;
 const HRAM_END = 0xfffe;
 const SB_ADDRESS = 0xff01;
+const JOYPAD_ADDRESS = 0xff00;
 const SC_ADDRESS = 0xff02;
 const IF_ADDRESS = 0xff0f;
 const DMA_ADDRESS = 0xff46;
@@ -29,6 +31,7 @@ const SERIAL_INTERRUPT_MASK = 0x08;
 const TIMER_INTERRUPT_MASK = 0x04;
 const STAT_INTERRUPT_MASK = 0x02;
 const VBLANK_INTERRUPT_MASK = 0x01;
+const JOYPAD_INTERRUPT_MASK = 0x10;
 const INTERRUPT_MASK = 0x1f;
 const UNUSED_INTERRUPT_BITS = 0xe0;
 
@@ -47,6 +50,7 @@ export interface MmuOptions {
  */
 export class Mmu {
   public readonly ppu: Ppu;
+  public readonly joypad: Joypad;
 
   readonly #cartridge: Cartridge;
   readonly #wram = new Uint8Array(WRAM_SIZE);
@@ -64,6 +68,9 @@ export class Mmu {
   public constructor(cartridge: Cartridge, options: MmuOptions = {}) {
     this.#cartridge = cartridge;
     this.#onSerialByte = options.onSerialByte;
+    this.joypad = new Joypad({
+      requestInterrupt: () => this.requestInterrupt(JOYPAD_INTERRUPT_MASK),
+    });
     this.ppu = new Ppu({
       requestVBlankInterrupt: () => this.requestInterrupt(VBLANK_INTERRUPT_MASK),
       requestStatInterrupt: () => this.requestInterrupt(STAT_INTERRUPT_MASK),
@@ -148,7 +155,6 @@ export class Mmu {
     // the deterministic $00 array default. Pan Docs, "Power-Up Sequence",
     // "Hardware registers" (DMG / MGB column).
     const defaults: readonly (readonly [offset: number, value: number])[] = [
-      [0x00, 0xcf], // P1
       [0x01, 0x00], // SB
       [0x02, 0x7e], // SC
       [0x04, 0xab], // DIV
@@ -213,6 +219,9 @@ export class Mmu {
       return 0xff;
     }
     if (address >= IO_START && address <= IO_END) {
+      if (address === JOYPAD_ADDRESS) {
+        return this.joypad.read();
+      }
       if (address >= TIMER_REGISTER.DIV && address <= TIMER_REGISTER.TAC) {
         return this.#timer.read(address);
       }
@@ -270,6 +279,10 @@ export class Mmu {
       return;
     }
     if (address >= IO_START && address <= IO_END) {
+      if (address === JOYPAD_ADDRESS) {
+        this.joypad.write(value);
+        return;
+      }
       if (address >= TIMER_REGISTER.DIV && address <= TIMER_REGISTER.TAC) {
         this.#timer.write(address, value);
         return;

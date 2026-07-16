@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { createCartridge } from "../../src/core/cartridge";
+import { JOYPAD_BUTTON } from "../../src/core/joypad";
 import { Mmu } from "../../src/core/mmu";
 
 const ROM_SIZE = 32 * 1024;
@@ -40,7 +41,6 @@ describe("Mmu memory map", () => {
     [0xdfff, 0x45],
     [0xfe00, 0x56],
     [0xfe9f, 0x67],
-    [0xff00, 0x78],
     [0xff50, 0x89],
     [0xff80, 0x9a],
     [0xfffe, 0xab],
@@ -194,6 +194,48 @@ describe("Mmu post-boot registers", () => {
 
     expect(mmu.peek(0xffff)).toBe(0xa5);
     expect(mmu.peek(0xff0f)).toBe(0xf2);
+  });
+});
+
+describe("Mmu joypad integration", () => {
+  it("owns FF00, preserves bus timing, and requests joypad IF", () => {
+    const mmu = makeMmu();
+    mmu.poke(0xff0f, 0x00);
+    mmu.poke(0xff00, 0x20);
+    const cyclesBeforeRead = mmu.mCycles;
+
+    expect(mmu.joypad.setButton(JOYPAD_BUTTON.RIGHT, true)).toBe(true);
+    expect(mmu.peek(0xff00)).toBe(0xee);
+    expect(mmu.peek(0xff0f) & 0x10).toBe(0x10);
+    expect(mmu.read(0xff00)).toBe(0xee);
+    expect(mmu.mCycles).toBe(cyclesBeforeRead + 1);
+  });
+
+  it("keeps external input live while DMA blocks the CPU FF00 bus access", () => {
+    const mmu = makeMmu();
+    mmu.poke(0xff0f, 0x00);
+    mmu.poke(0xff00, 0x20);
+    mmu.poke(0xff46, 0xc0);
+
+    mmu.joypad.setButton(JOYPAD_BUTTON.RIGHT, true);
+
+    expect(mmu.peek(0xff00)).toBe(0xee);
+    expect(mmu.peek(0xff0f) & 0x10).toBe(0x10);
+    expect(mmu.read(0xff00)).toBe(0xff);
+  });
+
+  it("times selector writes and preserves existing IF bits when they expose a held key", () => {
+    const mmu = makeMmu();
+    mmu.poke(0xff00, 0x30);
+    mmu.poke(0xff0f, 0x01);
+    mmu.joypad.setButton(JOYPAD_BUTTON.A, true);
+    const cyclesBeforeWrite = mmu.mCycles;
+
+    mmu.write(0xff00, 0x10);
+
+    expect(mmu.mCycles).toBe(cyclesBeforeWrite + 1);
+    expect(mmu.peek(0xff00)).toBe(0xde);
+    expect(mmu.peek(0xff0f) & 0x1f).toBe(0x11);
   });
 });
 

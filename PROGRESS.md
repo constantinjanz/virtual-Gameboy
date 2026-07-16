@@ -8,7 +8,7 @@
 | 2 — CPU | Complete | 500 SM83 opcode files; Blargg CPU/timing; 720 tests; typecheck; build |
 | 3 — Timer + Interrupt timing | Complete | 13 Mooneye timer ROMs; 742 tests; typecheck; build |
 | 4 — PPU | Complete | dmg-acid2 framebuffer hash; 768 tests; 59.5 fps browser gate; typecheck; build |
-| 5 — Joypad | Not started | — |
+| 5 — Joypad | Implementation complete; acceptance pending | 791 tests; 517 ROM tests; typecheck; build; browser/Tetris pending |
 | 6 — MBC1 + MBC3 + persistence | Not started | — |
 | 7 — APU | Not started | — |
 | 8 — Polish | Not started | — |
@@ -495,3 +495,112 @@ All required Milestone 4 implementation, canonical graphics acceptance,
 regression, browser, typecheck, and production-build gates pass. No acceptance
 failure is carried forward; the cross-device CPU-utilization target remains
 explicitly unclaimed.
+
+## Milestone 5 - Joypad + First Real Game
+
+Implementation checkpoint on 2026-07-16. Milestone acceptance is still pending.
+
+### Delivered
+
+- Pure, DOM-free DMG P1 matrix with active-low action/direction selection, all
+  eight buttons, both-group wiring, selector-write edges, and deterministic
+  atomic button-state setters.
+- MMU ownership of `$FF00`, joypad IF bit 4 requests, preserved CPU bus timing,
+  and external input updates that remain live while OAM DMA blocks CPU access.
+- Selected P10-P13 falling-edge wake from the existing minimal STOP model,
+  independent of IE/IME, while HALT continues to use normal `IE & IF` rules.
+- Configurable browser mapping: arrows = D-pad, Z/X = B/A, Enter = Start, and
+  either Shift = Select.
+- Physical-key tracking for aliases and multiple simultaneous inputs, ignored
+  browser autorepeat, shortcut/text-control protection, file-chooser focus and
+  cancel handling, blur/visibility release, listener disposal, and explicit
+  animation-loop restart after STOP wake.
+- A dev-only browser smoke that uses dmg-acid2 for the file-input path and a
+  generated, non-commercial 32 KiB STOP/wake ROM for drag/drop. A visible run
+  checks every mapping, lifecycle behavior, STOP wake, post-input canvas output,
+  and a bounded 58-62 fps cadence.
+
+### Accuracy and acceptance notes
+
+- Pan Docs says STOP terminates when a selected P10-P13 line goes low. Fresh
+  selected falling edges implement that behavior and request IF bit 4 in the
+  same transition.
+- The CPU still has the explicitly minimal STOP-entry model introduced in
+  Milestone 2. The full Pan Docs flowchart for a wake line already held low when
+  STOP executes can behave as HALT/NOP depending on pending interrupts and IME;
+  that pre-held entry case is not claimed as hardware-accurate yet.
+- The final corrected browser smoke was not rerun successfully: the in-app
+  browser refused further localhost access under its URL policy. An earlier
+  diagnostic run reached `joypad-stop-smoke.gb resumed after joypad input.` with
+  no console warnings/errors, but the harness changed afterward, so that is not
+  counted as a final pass. The corrected harness reports `inconclusive` rather
+  than making a cadence claim when its tab is hidden.
+- Tetris playability is unverified because no commercial ROM was supplied or
+  added to the repository. This is the required Milestone 5 completion gate.
+
+### Verification
+
+`npm.cmd run test`:
+
+```text
+> virtual-gameboy@0.1.0 test
+> vitest run
+
+
+ RUN  v4.1.10 C:/Users/saeja/OneDrive/Desktop/virtual Gameboy
+
+
+ Test Files  11 passed (11)
+      Tests  791 passed (791)
+   Start at  18:58:41
+   Duration  37.60s (transform 27.88s, setup 0ms, import 14.31s, tests 68.60s, environment 6ms)
+```
+
+`npm.cmd run test:roms`:
+
+```text
+> virtual-gameboy@0.1.0 test:roms
+> node scripts/verify-rom-fixtures.mjs && vitest run tests/roms
+
+Verified required fixtures: 2 Blargg MD5 hashes, 13 Mooneye timer ROMs, dmg-acid2 ROM/reference images with licenses, and 500 SingleStepTests files.
+
+ RUN  v4.1.10 C:/Users/saeja/OneDrive/Desktop/virtual Gameboy
+
+
+ Test Files  4 passed (4)
+      Tests  517 passed (517)
+   Start at  18:56:55
+   Duration  36.72s (transform 22.83s, setup 0ms, import 5.59s, tests 68.14s, environment 2ms)
+```
+
+`npm.cmd run typecheck`:
+
+```text
+> virtual-gameboy@0.1.0 typecheck
+> tsc --noEmit -p tsconfig.core.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.test.json
+```
+
+`npm.cmd run build`:
+
+```text
+> virtual-gameboy@0.1.0 build
+> npm run typecheck && vite build
+
+
+> virtual-gameboy@0.1.0 typecheck
+> tsc --noEmit -p tsconfig.core.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.test.json
+
+vite v8.1.5 building client environment for production...
+transforming...✓ 13 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                  0.51 kB │ gzip:  0.32 kB
+dist/assets/index-D24olAmg.css   2.56 kB │ gzip:  1.17 kB
+dist/assets/index-BScXXjgE.js   41.97 kB │ gzip: 13.81 kB
+
+✓ built in 443ms
+```
+
+Automated core, regression, typecheck, build, and review gates pass. The
+visible-tab browser smoke and user-supplied Tetris playability checks remain
+open, so Milestone 5 is not marked complete and Milestone 6 has not started.

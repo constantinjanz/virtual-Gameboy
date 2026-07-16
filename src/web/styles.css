@@ -149,6 +149,13 @@ h1 {
   image-rendering: pixelated;
 }
 
+.controls {
+  margin: 1rem 0 0;
+  color: #87917e;
+  font-size: 0.85rem;
+  text-align: center;
+}
+
 .details {
   margin-top: 1.5rem;
   padding: 1.5rem;

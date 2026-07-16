@@ -9,6 +9,8 @@ import type {
   CartridgeHeader,
   CartridgeSizeDescriptor,
 } from "../core/types";
+import { attachKeyboardInput } from "./input";
+import type { KeyboardInput } from "./input";
 import "./styles.css";
 
 type StatusKind = "neutral" | "success" | "warning" | "error";
@@ -27,6 +29,8 @@ const CLASSIC_DMG_PALETTE = [
 
 let latestInspectionId = 0;
 let activeGameBoy: GameBoy | null = null;
+let activeFileName: string | null = null;
+let keyboardInput: KeyboardInput | null = null;
 let animationFrameId: number | null = null;
 let previousAnimationTimestamp: number | null = null;
 let accumulatedFrameTimeMs = 0;
@@ -38,7 +42,7 @@ if (app === null) {
 
 app.innerHTML = `
   <section class="shell">
-    <p class="eyebrow">Milestone 4 - PPU and graphics</p>
+    <p class="eyebrow">Milestone 5 - Joypad and controls</p>
     <h1>Virtual Game Boy</h1>
     <p class="intro">
       Drop a Game Boy ROM to run it entirely in this browser. The file never
@@ -61,6 +65,9 @@ app.innerHTML = `
         role="img"
         aria-label="Game Boy display"
       ></canvas>
+      <p class="controls">
+        D-pad: arrows · B/A: Z/X · Start: Enter · Select: Shift
+      </p>
     </section>
     <p class="status" id="status" data-kind="neutral" role="status" aria-live="polite">
       Waiting for a ROM.
@@ -169,7 +176,7 @@ function loadCartridge(fileName: string, rom: Uint8Array, header: CartridgeHeade
 
   try {
     const cartridge = createCartridge(rom);
-    startEmulator(new GameBoy(cartridge));
+    startEmulator(new GameBoy(cartridge), fileName);
     setStatus(`${fileName} is running locally. Target cadence: 59.7 frames per second.`, "success");
   } catch (error: unknown) {
     if (error instanceof CartridgeError && error.code === "UNSUPPORTED_CARTRIDGE_TYPE") {
@@ -222,9 +229,13 @@ async function inspectFile(file: File): Promise<void> {
   }
 }
 
-function startEmulator(gameBoy: GameBoy): void {
+function startEmulator(gameBoy: GameBoy, fileName: string): void {
   stopEmulator();
   activeGameBoy = gameBoy;
+  activeFileName = fileName;
+  keyboardInput = attachKeyboardInput(window, (pressedButtons) => {
+    handleJoypadState(gameBoy, pressedButtons);
+  });
   previousAnimationTimestamp = null;
   accumulatedFrameTimeMs = FRAME_DURATION_MS;
   screenPanel.hidden = false;
@@ -236,6 +247,10 @@ function startEmulator(gameBoy: GameBoy): void {
 
 function stopEmulator(): void {
   activeGameBoy = null;
+  activeFileName = null;
+  const previousKeyboardInput = keyboardInput;
+  keyboardInput = null;
+  previousKeyboardInput?.dispose();
   previousAnimationTimestamp = null;
   accumulatedFrameTimeMs = 0;
   if (animationFrameId !== null) {
@@ -263,7 +278,7 @@ function animate(timestamp: number): void {
       const frameBefore = gameBoy.ppu.frameCounter;
       gameBoy.runFrame();
       if (gameBoy.ppu.frameCounter === frameBefore) {
-        setStatus("Emulation entered STOP and is waiting for input support in Milestone 5.", "warning");
+        setStatus("Emulation entered STOP. Press a selected control to resume.", "warning");
         return;
       }
       accumulatedFrameTimeMs -= FRAME_DURATION_MS;
@@ -273,6 +288,10 @@ function animate(timestamp: number): void {
     const message = error instanceof Error ? error.message : "Unknown emulation error.";
     setStatus(`Emulation stopped: ${message}`, "error");
     activeGameBoy = null;
+    activeFileName = null;
+    const failedKeyboardInput = keyboardInput;
+    keyboardInput = null;
+    failedKeyboardInput?.dispose();
     return;
   }
 
@@ -280,6 +299,24 @@ function animate(timestamp: number): void {
     screen.dataset.frameCounter = gameBoy.ppu.frameCounter.toString();
     renderFramebuffer(gameBoy.ppu.framebuffer);
   }
+  animationFrameId = requestAnimationFrame(animate);
+}
+
+function handleJoypadState(gameBoy: GameBoy, pressedButtons: number): void {
+  const wasStopped = gameBoy.cpu.stopped;
+  gameBoy.setJoypadState(pressedButtons);
+  if (
+    activeGameBoy !== gameBoy ||
+    !wasStopped ||
+    gameBoy.cpu.stopped ||
+    animationFrameId !== null
+  ) {
+    return;
+  }
+
+  previousAnimationTimestamp = null;
+  accumulatedFrameTimeMs = FRAME_DURATION_MS;
+  setStatus(`${activeFileName ?? "ROM"} resumed after joypad input.`, "success");
   animationFrameId = requestAnimationFrame(animate);
 }
 
@@ -308,11 +345,14 @@ function updateCanvasScale(): void {
 }
 
 romInput.addEventListener("change", () => {
+  romInput.blur();
   const file = romInput.files?.item(0);
   if (file !== null && file !== undefined) {
     void inspectFile(file);
   }
 });
+
+romInput.addEventListener("cancel", () => romInput.blur());
 
 for (const eventName of ["dragenter", "dragover"] as const) {
   dropZone.addEventListener(eventName, (event: DragEvent) => {
