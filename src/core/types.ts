@@ -34,3 +34,28 @@ export interface Cartridge {
   read(address: number): number;
   write(address: number, value: number): void;
 }
+
+export interface CpuBus {
+  read(address: number): number;
+  write(address: number, value: number): void;
+  peek(address: number): number;
+  poke(address: number, value: number): void;
+  tick(mCycles?: number): void;
+}
+
+export interface CpuState {
+  readonly a: number;
+  readonly b: number;
+  readonly c: number;
+  readonly d: number;
+  readonly e: number;
+  readonly f: number;
+  readonly h: number;
+  readonly l: number;
+  readonly sp: number;
+  readonly pc: number;
+  readonly ime: boolean;
+  readonly halted: boolean;
+  readonly stopped: boolean;
+  readonly locked: boolean;
+}

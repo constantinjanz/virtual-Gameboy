@@ -22,7 +22,7 @@ if (app === null) {
 
 app.innerHTML = `
   <section class="shell">
-    <p class="eyebrow">Milestone 1 · Cartridge inspector</p>
+    <p class="eyebrow">Milestone 2 · CPU core</p>
     <h1>Virtual Game Boy</h1>
     <p class="intro">
       Drop a Game Boy ROM to inspect its cartridge header locally. The file never
@@ -131,7 +131,7 @@ function cartridgeStatus(rom: Uint8Array, header: CartridgeHeader): void {
 
   try {
     createCartridge(rom);
-    setStatus("Header checksum passed. The ROM-only cartridge mapping is ready.", "success");
+    setStatus(`Header checksum passed. The ${header.cartridgeType.name} mapping is ready.`, "success");
   } catch (error: unknown) {
     if (error instanceof CartridgeError && error.code === "UNSUPPORTED_CARTRIDGE_TYPE") {
       setStatus(`Header checksum passed. ${header.cartridgeType.name} is not implemented yet.`, "warning");

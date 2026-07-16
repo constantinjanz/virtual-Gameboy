@@ -1,0 +1,3 @@
+[submodule "tests/fixtures/sm83"]
+	path = tests/fixtures/sm83
+	url = https://github.com/SingleStepTests/sm83.git

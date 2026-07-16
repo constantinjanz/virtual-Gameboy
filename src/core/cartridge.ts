@@ -16,6 +16,8 @@ const RAM_SIZE_ADDRESS = 0x149;
 const HEADER_CHECKSUM_INPUT_END = 0x14c;
 const HEADER_CHECKSUM_ADDRESS = 0x14d;
 const ROM_ONLY_SIZE = 32 * 1024;
+const ROM_BANK_SIZE = 16 * 1024;
+const MBC1_MAXIMUM_ROM_SIZE = 2 * 1024 * 1024;
 const EXTERNAL_RAM_START = 0xa000;
 const EXTERNAL_RAM_END = 0xbfff;
 
@@ -312,6 +314,71 @@ class RomOnlyCartridge implements Cartridge {
   }
 }
 
+class Mbc1RomCartridge implements Cartridge {
+  public readonly header: CartridgeHeader;
+  readonly #rom: Uint8Array;
+  readonly #romBankCount: number;
+  #lowBankBits = 1;
+  #highBankBits = 0;
+  #bankingMode = 0;
+
+  public constructor(rom: Uint8Array, header: CartridgeHeader, declaredSize: number) {
+    this.header = header;
+    this.#rom = rom.slice(0, declaredSize);
+    this.#romBankCount = declaredSize / ROM_BANK_SIZE;
+  }
+
+  public read(address: number): number {
+    assertCartridgeAddress(address);
+    if (address >= EXTERNAL_RAM_START) {
+      // Type $01 has no external RAM, even though the MBC1 silicon exposes a
+      // RAM window on types $02/$03. Pan Docs, "MBC1" and header type table.
+      return 0xff;
+    }
+
+    // HW-NOTE: In mode 0, the lower window is bank 0 and both register fields
+    // select the upper window. In mode 1, the high field also selects the
+    // lower 16 KiB window. Pan Docs, "MBC1 - Banking mode select".
+    const bank =
+      address < ROM_BANK_SIZE
+        ? this.#bankingMode === 0
+          ? 0
+          : this.#highBankBits << 5
+        : (this.#highBankBits << 5) | this.#lowBankBits;
+    const connectedBank = bank % this.#romBankCount;
+    const bankOffset = address & (ROM_BANK_SIZE - 1);
+    const value = this.#rom[connectedBank * ROM_BANK_SIZE + bankOffset];
+    if (value === undefined) {
+      throw new RangeError(`MBC1 ROM bank ${String(connectedBank)} is outside the mapped ROM.`);
+    }
+    return value;
+  }
+
+  public write(address: number, value: number): void {
+    assertCartridgeAddress(address);
+    assertByte(value);
+    if (address >= EXTERNAL_RAM_START) {
+      return;
+    }
+    if (address <= 0x1fff) {
+      // RAM enable is electrically present but type $01 contains no RAM.
+      return;
+    }
+    if (address <= 0x3fff) {
+      // HW-NOTE: MBC1 never selects switchable banks $00/$20/$40/$60;
+      // writing a zero low field acts as one. Pan Docs, "MBC1 - 2000-3FFF".
+      const selected = value & 0x1f;
+      this.#lowBankBits = selected === 0 ? 1 : selected;
+      return;
+    }
+    if (address <= 0x5fff) {
+      this.#highBankBits = value & 0x03;
+      return;
+    }
+    this.#bankingMode = value & 0x01;
+  }
+}
+
 export function createCartridge(rom: Uint8Array): Cartridge {
   const header = parseCartridgeHeader(rom);
 
@@ -321,30 +388,46 @@ export function createCartridge(rom: Uint8Array): Cartridge {
       `Header checksum mismatch: stored ${formatCode(header.headerChecksum.stored)}, computed ${formatCode(header.headerChecksum.computed)}.`,
     );
   }
-  if (header.cartridgeType.code !== 0x00) {
+  if (header.cartridgeType.code !== 0x00 && header.cartridgeType.code !== 0x01) {
     throw new CartridgeError(
       "UNSUPPORTED_CARTRIDGE_TYPE",
-      `Cartridge type ${header.cartridgeType.name} is not implemented; Milestone 1 supports ROM ONLY (${formatCode(0x00)}).`,
+      `Cartridge type ${header.cartridgeType.name} is not implemented; supported types are ROM ONLY (${formatCode(0x00)}) and MBC1 without RAM (${formatCode(0x01)}).`,
     );
   }
-  if (header.romSize.code !== 0x00 || header.romSize.bytes !== ROM_ONLY_SIZE) {
+  if (
+    header.cartridgeType.code === 0x00 &&
+    (header.romSize.code !== 0x00 || header.romSize.bytes !== ROM_ONLY_SIZE)
+  ) {
     throw new CartridgeError(
       "UNSUPPORTED_ROM_SIZE",
       `ROM ONLY cartridges must declare 32 KiB (${formatCode(0x00)}); header declares ${header.romSize.name}.`,
     );
   }
+  if (
+    header.romSize.bytes === null ||
+    header.romSize.code > 0x06 ||
+    header.romSize.bytes > MBC1_MAXIMUM_ROM_SIZE
+  ) {
+    throw new CartridgeError(
+      "UNSUPPORTED_ROM_SIZE",
+      `Cartridge ROM size ${header.romSize.name} is not supported by MBC1.`,
+    );
+  }
   if (header.ramSize.code !== 0x00 || header.ramSize.bytes !== 0) {
     throw new CartridgeError(
       "UNSUPPORTED_RAM_SIZE",
-      `ROM ONLY cartridges must declare no external RAM (${formatCode(0x00)}); header declares ${header.ramSize.name}.`,
+      `Cartridge type ${header.cartridgeType.name} must declare no external RAM (${formatCode(0x00)}); header declares ${header.ramSize.name}.`,
     );
   }
-  if (rom.length < ROM_ONLY_SIZE) {
+  const declaredSize = header.romSize.bytes;
+  if (rom.length < declaredSize) {
     throw new CartridgeError(
       "TRUNCATED_ROM",
-      `ROM declares ${ROM_ONLY_SIZE} bytes but contains ${rom.length} bytes.`,
+      `ROM declares ${declaredSize} bytes but contains ${rom.length} bytes.`,
     );
   }
 
-  return new RomOnlyCartridge(rom, header);
+  return header.cartridgeType.code === 0x00
+    ? new RomOnlyCartridge(rom, header)
+    : new Mbc1RomCartridge(rom, header, declaredSize);
 }

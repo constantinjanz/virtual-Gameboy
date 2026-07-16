@@ -321,9 +321,91 @@ describe("createCartridge", () => {
 
   it("rejects valid headers for unsupported mapper types", () => {
     expectCartridgeError(
-      () => createCartridge(makeFakeRom({ cartridgeType: 0x01 })),
+      () => createCartridge(makeFakeRom({ cartridgeType: 0x02 })),
       "UNSUPPORTED_CARTRIDGE_TYPE",
     );
+  });
+
+  it("maps MBC1 type 01 ROM banks and remaps a zero low bank field", () => {
+    const rom = makeFakeRom({
+      length: 64 * 1024,
+      cartridgeType: 0x01,
+      romSize: 0x01,
+    });
+    for (let bank = 0; bank < 4; bank += 1) {
+      rom[bank * 0x4000] = 0x10 + bank;
+    }
+    const cartridge = createCartridge(rom);
+
+    expect(cartridge.read(0x0000)).toBe(0x10);
+    expect(cartridge.read(0x4000)).toBe(0x11);
+    cartridge.write(0x2000, 0x02);
+    expect(cartridge.read(0x4000)).toBe(0x12);
+    cartridge.write(0x2000, 0x00);
+    expect(cartridge.read(0x4000)).toBe(0x11);
+  });
+
+  it("applies connected MBC1 bank bits and clones declared ROM data", () => {
+    const rom = makeFakeRom({
+      length: 64 * 1024,
+      cartridgeType: 0x01,
+      romSize: 0x01,
+    });
+    rom[0x0000] = 0x20;
+    rom[0x4000] = 0x21;
+    const cartridge = createCartridge(rom);
+    rom[0x4000] = 0xff;
+
+    cartridge.write(0x2000, 0x05);
+    expect(cartridge.read(0x4000)).toBe(0x21);
+    cartridge.write(0x6000, 0x01);
+    cartridge.write(0x4000, 0x03);
+    expect(cartridge.read(0x0000)).toBe(0x20);
+    expect(cartridge.read(0xa000)).toBe(0xff);
+  });
+
+  it("maps all seven MBC1 ROM bank bits and mode-1 lower banks at 2 MiB", () => {
+    const rom = makeFakeRom({
+      length: 2 * 1024 * 1024,
+      cartridgeType: 0x01,
+      romSize: 0x06,
+    });
+    for (let bank = 0; bank < 128; bank += 1) {
+      rom[bank * 0x4000] = bank;
+    }
+    const cartridge = createCartridge(rom);
+
+    cartridge.write(0x2000, 0x00);
+    cartridge.write(0x4000, 0x01);
+    expect(cartridge.read(0x4000)).toBe(0x21); // $20 is remapped to $21.
+    cartridge.write(0x4000, 0x02);
+    expect(cartridge.read(0x4000)).toBe(0x41); // $40 is remapped to $41.
+    cartridge.write(0x4000, 0x03);
+    expect(cartridge.read(0x4000)).toBe(0x61); // $60 is remapped to $61.
+
+    cartridge.write(0x2000, 0x1f);
+    expect(cartridge.read(0x4000)).toBe(0x7f);
+    expect(cartridge.read(0x0000)).toBe(0x00);
+    cartridge.write(0x6000, 0x01);
+    expect(cartridge.read(0x0000)).toBe(0x60);
+    expect(cartridge.read(0x4000)).toBe(0x7f);
+  });
+
+  it("ignores disconnected high MBC1 bank bits on a 1 MiB cartridge", () => {
+    const rom = makeFakeRom({
+      length: 1024 * 1024,
+      cartridgeType: 0x01,
+      romSize: 0x05,
+    });
+    rom[0x4000] = 0x11;
+    rom[33 * 0x4000] = 0x33;
+    const cartridge = createCartridge(rom);
+
+    cartridge.write(0x2000, 0x01);
+    cartridge.write(0x4000, 0x01);
+    expect(cartridge.read(0x4000)).toBe(0x33);
+    cartridge.write(0x4000, 0x03);
+    expect(cartridge.read(0x4000)).toBe(0x33);
   });
 
   it("rejects ROM-only cartridges that do not declare 32 KiB", () => {
