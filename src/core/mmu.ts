@@ -1,3 +1,5 @@
+import { Apu, APU_REGISTER } from "./apu";
+import type { AudioSampleCallback } from "./apu";
 import type { Cartridge } from "./types";
 import { Joypad } from "./joypad";
 import { Ppu, PPU_REGISTER } from "./ppu";
@@ -41,6 +43,7 @@ const HRAM_SIZE = HRAM_END - HRAM_START + 1;
 
 export interface MmuOptions {
   readonly onSerialByte?: ((value: number) => void) | undefined;
+  readonly onAudioSample?: AudioSampleCallback | undefined;
 }
 
 /**
@@ -49,6 +52,7 @@ export interface MmuOptions {
  * accesses use peek/poke so they do not invent CPU bus cycles.
  */
 export class Mmu {
+  public readonly apu: Apu;
   public readonly ppu: Ppu;
   public readonly joypad: Joypad;
 
@@ -75,14 +79,20 @@ export class Mmu {
       requestVBlankInterrupt: () => this.requestInterrupt(VBLANK_INTERRUPT_MASK),
       requestStatInterrupt: () => this.requestInterrupt(STAT_INTERRUPT_MASK),
     });
+    const postBootDividerCounter = 0xabcc;
+    this.apu = new Apu({
+      dividerCounter: postBootDividerCounter,
+      onSample: options.onAudioSample,
+    });
     this.#timer = new Timer({
       // HW-NOTE: Pan Docs reports DIV=$AB at DMG boot-ROM hand-off but the
       // lower counter byte is not directly readable. $CC is selected
       // deterministically so the exposed byte is exact and subsequent edge
       // timing is repeatable; its phase remains an explicit model assumption.
       // Pan Docs, "Power-Up Sequence - Hardware registers".
-      dividerCounter: 0xabcc,
+      dividerCounter: postBootDividerCounter,
       requestInterrupt: () => this.requestInterrupt(TIMER_INTERRUPT_MASK),
+      clockApuFrameSequencer: () => this.apu.clockFrameSequencer(),
     });
 
     // HW-NOTE: WRAM and HRAM contain nondeterministic power-up data on real
@@ -162,27 +172,6 @@ export class Mmu {
       [0x06, 0x00], // TMA
       [0x07, 0xf8], // TAC
       [0x0f, 0x01], // IF, upper bits are supplied on reads
-      [0x10, 0x80], // NR10
-      [0x11, 0xbf], // NR11
-      [0x12, 0xf3], // NR12
-      [0x13, 0xff], // NR13
-      [0x14, 0xbf], // NR14
-      [0x16, 0x3f], // NR21
-      [0x17, 0x00], // NR22
-      [0x18, 0xff], // NR23
-      [0x19, 0xbf], // NR24
-      [0x1a, 0x7f], // NR30
-      [0x1b, 0xff], // NR31
-      [0x1c, 0x9f], // NR32
-      [0x1d, 0xff], // NR33
-      [0x1e, 0xbf], // NR34
-      [0x20, 0xff], // NR41
-      [0x21, 0x00], // NR42
-      [0x22, 0x00], // NR43
-      [0x23, 0xbf], // NR44
-      [0x24, 0x77], // NR50
-      [0x25, 0xf3], // NR51
-      [0x26, 0xf1], // NR52
       // FF40-FF45 and FF47-FF4B are owned by the PPU. FF46 is the DMA unit.
     ];
 
@@ -224,6 +213,9 @@ export class Mmu {
       }
       if (address >= TIMER_REGISTER.DIV && address <= TIMER_REGISTER.TAC) {
         return this.#timer.read(address);
+      }
+      if (isApuAddress(address)) {
+        return this.apu.read(address, cpuAccess);
       }
       if (isPpuRegister(address)) {
         return this.ppu.readRegister(address);
@@ -287,6 +279,10 @@ export class Mmu {
         this.#timer.write(address, value);
         return;
       }
+      if (isApuAddress(address)) {
+        this.apu.write(address, value, cpuAccess);
+        return;
+      }
       if (isPpuRegister(address)) {
         this.ppu.writeRegister(address, value);
         return;
@@ -348,7 +344,14 @@ export class Mmu {
       throw new RangeError("M-cycle counter exceeded the largest safe integer.");
     }
     this.#mCycles += 1;
-    this.#timer.tickMCycles();
+    this.#timer.tickTCycle();
+    this.apu.tickTCycle(0);
+    this.#timer.tickTCycle();
+    this.apu.tickTCycle(1);
+    this.#timer.tickTCycle();
+    this.apu.tickTCycle(2);
+    this.#timer.tickTCycle();
+    this.apu.tickTCycle(3);
     this.ppu.tickMachineCycle();
     if (this.#serialTransferMCyclesRemaining !== null) {
       this.advanceSerialTransfer(1);
@@ -435,5 +438,12 @@ function isPpuRegister(address: number): boolean {
   return (
     (address >= PPU_REGISTER.LCDC && address <= PPU_REGISTER.LYC) ||
     (address >= PPU_REGISTER.BGP && address <= PPU_REGISTER.WX)
+  );
+}
+
+function isApuAddress(address: number): boolean {
+  return (
+    (address >= APU_REGISTER.NR10 && address <= APU_REGISTER.NR52) ||
+    (address >= APU_REGISTER.WAVE_RAM_START && address <= APU_REGISTER.WAVE_RAM_END)
   );
 }

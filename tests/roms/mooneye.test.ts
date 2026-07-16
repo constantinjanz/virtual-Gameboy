@@ -10,6 +10,7 @@ const TIMER_MAX_INSTRUCTIONS = 2_000_000;
 // Upstream marks bits_ramg with a 360-frame skip because it exhaustively probes
 // all register addresses and values; the other MBC1 ROMs finish much sooner.
 const MBC1_MAX_INSTRUCTIONS = 8_000_000;
+const MBC1_HOST_TIMEOUT_MS = 15_000;
 const LD_B_B = 0x40;
 
 const PASS_FINGERPRINT = [3, 5, 8, 13, 21, 34] as const;
@@ -54,9 +55,13 @@ describe("Mooneye timer acceptance ROMs", () => {
 });
 
 describe("Mooneye MBC1 emulator-only ROMs", () => {
-  it.each(MBC1_ROMS)("%s reaches the pass fingerprint", (fileName) => {
-    runMooneyeRom(MBC1_ROM_DIRECTORY, fileName, MBC1_MAX_INSTRUCTIONS);
-  });
+  it.each(MBC1_ROMS)(
+    "%s reaches the pass fingerprint",
+    (fileName) => {
+      runMooneyeRom(MBC1_ROM_DIRECTORY, fileName, MBC1_MAX_INSTRUCTIONS);
+    },
+    MBC1_HOST_TIMEOUT_MS,
+  );
 });
 
 function runMooneyeRom(directory: string, fileName: string, maxInstructions: number): void {

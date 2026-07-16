@@ -11,6 +11,7 @@ export interface TimerOptions {
   readonly tma?: number;
   readonly tac?: number;
   readonly requestInterrupt?: () => void;
+  readonly clockApuFrameSequencer?: (() => void) | undefined;
 }
 
 const BYTE_MASK = 0xff;
@@ -20,6 +21,7 @@ const TAC_UNUSED_BITS = 0xf8;
 const TIMER_ENABLE_MASK = 0x04;
 const RELOAD_DELAY_T_CYCLES = 4;
 const TIMER_DIVIDER_BITS: readonly number[] = [9, 3, 5, 7];
+const APU_DIVIDER_BIT = 12;
 
 const noopInterruptRequest = (): void => undefined;
 
@@ -29,6 +31,7 @@ const noopInterruptRequest = (): void => undefined;
  */
 export class Timer {
   readonly #requestInterrupt: () => void;
+  readonly #clockApuFrameSequencer: (() => void) | undefined;
   #dividerCounter: number;
   #tima: number;
   #tma: number;
@@ -42,6 +45,7 @@ export class Timer {
     this.#tma = options.tma ?? 0;
     this.#tac = options.tac ?? 0;
     this.#requestInterrupt = options.requestInterrupt ?? noopInterruptRequest;
+    this.#clockApuFrameSequencer = options.clockApuFrameSequencer;
 
     assertWord(this.#dividerCounter, "divider counter");
     assertByte(this.#tima, "TIMA");
@@ -119,13 +123,13 @@ export class Timer {
     assertCycleCount(tCycles, "T-cycle");
 
     for (let cycle = 0; cycle < tCycles; cycle += 1) {
-      this.#reloadJustOccurred = false;
-      this.advancePendingReload();
-
-      const previousSignal = this.timerInputSignal();
-      this.#dividerCounter = (this.#dividerCounter + 1) & WORD_MASK;
-      this.detectFallingEdge(previousSignal, this.timerInputSignal());
+      this.advanceTCycle();
     }
+  }
+
+  /** Hot-path single-cycle step used to interleave timer and APU edges. */
+  public tickTCycle(): void {
+    this.advanceTCycle();
   }
 
   public tickMCycles(mCycles = 1): void {
@@ -139,6 +143,7 @@ export class Timer {
   /** Resets the complete system counter without advancing emulated time. */
   public resetSystemCounter(): void {
     const previousSignal = this.timerInputSignal();
+    const previousApuSignal = this.apuInputSignal();
     this.#dividerCounter = 0;
 
     // HW-NOTE: DIV writes and entering STOP reset the complete system
@@ -147,6 +152,7 @@ export class Timer {
     // Obscure Behaviour - System counter" and "DIV write".
     // https://gbdev.io/pandocs/Timer_Obscure_Behaviour.html
     this.detectFallingEdge(previousSignal, this.timerInputSignal());
+    this.detectApuFallingEdge(previousApuSignal, this.apuInputSignal());
   }
 
   private writeDivider(): void {
@@ -179,6 +185,30 @@ export class Timer {
       throw new Error("TAC clock selector escaped its two-bit range.");
     }
     return ((this.#dividerCounter >>> dividerBit) & 1) !== 0;
+  }
+
+  private apuInputSignal(): boolean {
+    // HW-NOTE: DIV-APU clocks on the falling edge of visible DIV bit 4,
+    // which is bit 12 of this 16-bit system counter. Pan Docs,
+    // "Audio Details - DIV-APU".
+    return ((this.#dividerCounter >>> APU_DIVIDER_BIT) & 1) !== 0;
+  }
+
+  private detectApuFallingEdge(previousSignal: boolean, currentSignal: boolean): void {
+    if (previousSignal && !currentSignal) {
+      this.#clockApuFrameSequencer?.();
+    }
+  }
+
+  private advanceTCycle(): void {
+    this.#reloadJustOccurred = false;
+    this.advancePendingReload();
+
+    const previousSignal = this.timerInputSignal();
+    const previousApuSignal = this.apuInputSignal();
+    this.#dividerCounter = (this.#dividerCounter + 1) & WORD_MASK;
+    this.detectFallingEdge(previousSignal, this.timerInputSignal());
+    this.detectApuFallingEdge(previousApuSignal, this.apuInputSignal());
   }
 
   private detectFallingEdge(previousSignal: boolean, currentSignal: boolean): void {

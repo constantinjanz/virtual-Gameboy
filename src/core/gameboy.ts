@@ -1,3 +1,4 @@
+import type { Apu, AudioSampleCallback } from "./apu";
 import { createCartridge } from "./cartridge";
 import { Cpu } from "./cpu";
 import type { Joypad, JoypadButton } from "./joypad";
@@ -7,6 +8,7 @@ import type { Cartridge } from "./types";
 
 export interface GameBoyOptions {
   readonly onSerialByte?: ((value: number) => void) | undefined;
+  readonly onAudioSample?: AudioSampleCallback | undefined;
 }
 
 /** Pure DMG component wiring. Browser scheduling belongs in src/web. */
@@ -15,12 +17,17 @@ export class GameBoy {
   public readonly mmu: Mmu;
   public readonly cpu: Cpu;
   public readonly ppu: Ppu;
+  public readonly apu: Apu;
   public readonly joypad: Joypad;
 
   public constructor(cartridge: Cartridge, options: GameBoyOptions = {}) {
     this.cartridge = cartridge;
-    this.mmu = new Mmu(cartridge, { onSerialByte: options.onSerialByte });
+    this.mmu = new Mmu(cartridge, {
+      onSerialByte: options.onSerialByte,
+      onAudioSample: options.onAudioSample,
+    });
     this.ppu = this.mmu.ppu;
+    this.apu = this.mmu.apu;
     this.joypad = this.mmu.joypad;
     this.cpu = new Cpu(this.mmu);
     this.cpu.resetDmg(cartridge.header.headerChecksum.stored);

@@ -9,6 +9,7 @@ import type {
   CartridgeHeader,
   CartridgeSizeDescriptor,
 } from "../core/types";
+import { BrowserAudio } from "./audio";
 import { attachKeyboardInput } from "./input";
 import type { KeyboardInput } from "./input";
 import { BatteryPersistence } from "./save-persistence";
@@ -41,6 +42,7 @@ let previousBatteryFlushTimestamp = 0;
 let inspectionQueue: Promise<void> = Promise.resolve();
 
 const batteryPersistence = new BatteryPersistence(new IndexedDbBatterySaveStore(indexedDB));
+const browserAudio = new BrowserAudio();
 
 const app = document.querySelector<HTMLElement>("#app");
 if (app === null) {
@@ -49,7 +51,7 @@ if (app === null) {
 
 app.innerHTML = `
   <section class="shell">
-    <p class="eyebrow">Milestone 6 - Cartridge persistence</p>
+    <p class="eyebrow">Milestone 7 - Four-channel DMG audio</p>
     <h1>Virtual Game Boy</h1>
     <p class="intro">
       Drop a Game Boy ROM to run it entirely in this browser. The file never
@@ -64,6 +66,10 @@ app.innerHTML = `
         </label>
       </div>
     </div>
+    <div class="audio-controls">
+      <button class="audio-button" id="audio-enable" type="button">Enable sound</button>
+      <span id="audio-status">Sound is off until enabled.</span>
+    </div>
     <section class="screen-panel" id="screen-panel" hidden>
       <canvas
         id="screen"
@@ -73,7 +79,7 @@ app.innerHTML = `
         aria-label="Game Boy display"
       ></canvas>
       <p class="controls">
-        D-pad: arrows · B/A: Z/X · Start: Enter · Select: Shift
+        D-pad: arrows &middot; B/A: Z/X &middot; Start: Enter &middot; Select: Shift
       </p>
     </section>
     <p class="status" id="status" data-kind="neutral" role="status" aria-live="polite">
@@ -85,6 +91,8 @@ app.innerHTML = `
 
 const dropZone = requireElement<HTMLElement>("#drop-zone");
 const romInput = requireElement<HTMLInputElement>("#rom-input");
+const audioEnable = requireElement<HTMLButtonElement>("#audio-enable");
+const audioStatus = requireElement<HTMLElement>("#audio-status");
 const status = requireElement<HTMLElement>("#status");
 const details = requireElement<HTMLElement>("#details");
 const screenPanel = requireElement<HTMLElement>("#screen-panel");
@@ -285,6 +293,10 @@ function startEmulator(gameBoy: GameBoy, fileName: string): void {
   }
   activeGameBoy = gameBoy;
   activeFileName = fileName;
+  browserAudio.reset();
+  gameBoy.apu.setSampleCallback(
+    browserAudio.enabled ? browserAudio.onNativeSample : undefined,
+  );
   keyboardInput = attachKeyboardInput(window, (pressedButtons) => {
     handleJoypadState(gameBoy, pressedButtons);
   });
@@ -316,6 +328,8 @@ async function stopEmulator(): Promise<void> {
   if (previousGameBoy === null) {
     return;
   }
+  previousGameBoy.apu.setSampleCallback(undefined);
+  browserAudio.reset();
   try {
     await batteryPersistence.flush(previousGameBoy.cartridge);
   } catch (error: unknown) {
@@ -339,8 +353,19 @@ function animate(timestamp: number): void {
     return;
   }
 
+  updateAudioTelemetry();
+  if (browserAudio.failed && audioStatus.dataset.failureReported !== "true") {
+    gameBoy.apu.setSampleCallback(undefined);
+    audioStatus.dataset.failureReported = "true";
+    audioStatus.textContent = "AudioWorklet stopped unexpectedly. Sound can be retried.";
+    audioEnable.textContent = "Retry sound";
+    audioEnable.disabled = false;
+  }
+
   if (previousAnimationTimestamp !== null) {
-    accumulatedFrameTimeMs += Math.min(timestamp - previousAnimationTimestamp, 100);
+    const elapsedMilliseconds = Math.min(timestamp - previousAnimationTimestamp, 100);
+    accumulatedFrameTimeMs +=
+      elapsedMilliseconds * browserAudio.speedMultiplier(elapsedMilliseconds);
   }
   previousAnimationTimestamp = timestamp;
 
@@ -361,6 +386,7 @@ function animate(timestamp: number): void {
     const message = error instanceof Error ? error.message : "Unknown emulation error.";
     queueBatteryFlush(gameBoy);
     setStatus(`Emulation stopped: ${message}`, "error");
+    gameBoy.apu.setSampleCallback(undefined);
     activeGameBoy = null;
     activeFileName = null;
     const failedKeyboardInput = keyboardInput;
@@ -445,6 +471,38 @@ romInput.addEventListener("change", () => {
 
 romInput.addEventListener("cancel", () => romInput.blur());
 
+audioEnable.addEventListener("click", () => {
+  audioEnable.disabled = true;
+  audioStatus.dataset.failureReported = "false";
+  audioStatus.textContent = "Starting AudioWorklet...";
+  void browserAudio.enable().then(
+    () => {
+      activeGameBoy?.apu.setSampleCallback(browserAudio.onNativeSample);
+      audioEnable.textContent = "Sound enabled";
+      audioStatus.textContent =
+        browserAudio.mode === "shared"
+          ? "AudioWorklet is using a shared ring buffer."
+          : "AudioWorklet is using the compatible message-buffer path.";
+      updateAudioTelemetry();
+    },
+    (error: unknown) => {
+      const message = error instanceof Error ? error.message : "Unknown browser audio error.";
+      audioEnable.disabled = false;
+      audioStatus.textContent = `Sound could not start: ${message}`;
+      updateAudioTelemetry();
+    },
+  );
+});
+
+function updateAudioTelemetry(): void {
+  audioStatus.dataset.transport = browserAudio.mode;
+  audioStatus.dataset.contextState = browserAudio.contextState;
+  audioStatus.dataset.fillFrames = browserAudio.fillFrames.toString();
+  audioStatus.dataset.underruns = browserAudio.underruns.toString();
+  audioStatus.dataset.recycledBuffers = browserAudio.recycledBuffers.toString();
+  audioStatus.dataset.processorFailed = browserAudio.failed.toString();
+}
+
 for (const eventName of ["dragenter", "dragover"] as const) {
   dropZone.addEventListener(eventName, (event: DragEvent) => {
     event.preventDefault();
@@ -478,10 +536,32 @@ window.addEventListener("resize", updateCanvasScale);
 window.addEventListener("pagehide", () => {
   if (activeGameBoy !== null) {
     queueBatteryFlush(activeGameBoy);
+    activeGameBoy.apu.setSampleCallback(undefined);
   }
+  void browserAudio.suspend().catch(() => undefined);
 });
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "hidden" && activeGameBoy !== null) {
-    queueBatteryFlush(activeGameBoy);
+  const gameBoy = activeGameBoy;
+  if (document.visibilityState === "hidden") {
+    if (gameBoy !== null) {
+      queueBatteryFlush(gameBoy);
+      gameBoy.apu.setSampleCallback(undefined);
+    }
+    void browserAudio.suspend().catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : "Unknown browser audio error.";
+      audioStatus.textContent = `Sound could not suspend cleanly: ${message}`;
+    });
+    return;
   }
+  void browserAudio.resume().then(
+    () => {
+      if (activeGameBoy === gameBoy && gameBoy !== null && browserAudio.enabled) {
+        gameBoy.apu.setSampleCallback(browserAudio.onNativeSample);
+      }
+    },
+    (error: unknown) => {
+      const message = error instanceof Error ? error.message : "Unknown browser audio error.";
+      audioStatus.textContent = `Sound could not resume: ${message}`;
+    },
+  );
 });

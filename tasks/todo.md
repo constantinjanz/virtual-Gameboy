@@ -1,26 +1,28 @@
-# Milestone 6 - MBC1 + MBC3 + Persistence
+# Milestone 7 - APU + Browser Audio
 
-- [x] Start `codex/milestone-6` from reviewed Milestone 5 commit `23d9f0d`.
-- [x] Audit Pan Docs MBC1/MBC3 banking, RTC latch, RAM enable, and header constraints.
-- [x] Define a pure cartridge RAM/battery interface without DOM dependencies.
-- [x] Complete MBC1 types `$01-$03`, including RAM banks, mode 0/1, masking, and forbidden-bank behavior.
-- [x] Implement MBC3 types `$0F-$13`, including ROM/RAM banking and deterministic frozen RTC registers/latching.
-- [x] Validate mapper-specific ROM/RAM sizes, truncated data, and source-data isolation.
-- [x] Add comprehensive mapper, RTC, battery import/export, and mutation-isolation unit tests.
-- [x] Add IndexedDB battery persistence keyed by exact parsed title plus stored global checksum.
-- [x] Load saves before starting emulation and flush dirty battery RAM safely on replacement/lifecycle events.
-- [x] Add browser persistence smoke coverage with generated non-commercial MBC3 ROM data.
-- [x] Add pinned Mooneye `emulator-only/mbc1/*` fixtures, hashes, license attribution, and headless acceptance coverage.
-- [x] Re-run all unit/ROM gates, strict typechecks, and the production build.
-- [ ] Execute the visible browser persistence smoke; the in-app browser backend is unavailable in this environment.
-- [ ] Verify a user-supplied battery-save game across a real page reload.
-- [x] Resolve all P0-P2 implementation review findings and paste actual results into `PROGRESS.md`.
-- [x] Prepare the implementation checkpoint commit and stop for review.
+- [x] Start `codex/milestone-7` from Milestone 6 checkpoint `c73aa06`.
+- [x] Audit Pan Docs APU registers, DIV-APU sequencing, channel quirks, mixer, and DMG high-pass behavior.
+- [x] Define a pure deterministic stereo-sample callback contract with no DOM dependencies or per-cycle allocations.
+- [x] Implement NR10-NR52 register mapping, read masks, master power, wave RAM, and post-boot state.
+- [x] Implement both pulse channels, duty timers, length, envelopes, CH1 shadow-frequency sweep, and overflow behavior.
+- [x] Implement wave playback, volume shifts, active DMG wave-RAM access, and documented retrigger corruption.
+- [x] Implement noise periods, 15/7-bit LFSR operation, length, envelopes, and lock-up behavior.
+- [x] Implement NR50/NR51 stereo mixing, DAC conversion, and DMG high-pass filters.
+- [x] Wire APU stepping to the timer/MMU/GameBoy cycle path and expose deterministic audio samples.
+- [x] Implement an AudioWorklet bridge with SharedArrayBuffer ring buffer and message fallback.
+- [x] Add bounded ±0.5% buffer-fill rate control and safe browser audio gesture/lifecycle handling.
+- [x] Add focused APU, timer-edge, mixer, resampler, ring-buffer, and browser audio tests.
+- [x] Add only clearly redistributable Blargg sound fixtures; otherwise document local hash-pinned execution honestly.
+- [x] Run all unit/ROM/type/build gates plus every available browser/audio verification.
+- [x] Resolve staff review findings and record exact outputs/known sound-test failures in `PROGRESS.md`.
+- [x] Commit the implementation checkpoint and stop for review.
 
 ## Review
 
-Automated implementation gates are green. Staff review found no remaining
-P0-P2 implementation issue. The browser harness was typechecked and served with
-HTTP 200 responses, but no browser backend was available to execute it; a real
-page termination/reload with a user-supplied battery game therefore remains the
-acceptance gate. Milestone 5's Tetris check also remains open and is not claimed.
+Implemented all four channels, DIV-APU timing, mixing/filtering, and both
+AudioWorklet transports. Final gates: 887/887 tests, 543/543 ROM checks, all 12
+individual `dmg_sound` groups plus aggregate, strict typecheck, and production
+build. The in-app browser loaded cleanly but could not resume Web Audio; the
+bridge now fails that condition cleanly after five seconds. Audible output and
+user-supplied Tetris music remain open, as do Milestone 5's Tetris check and
+Milestone 6's real browser reload/battery-game check.

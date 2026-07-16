@@ -13,6 +13,71 @@ const fixtures = [
     hash: "b417d5d06c3382ab5836b5d365184f36",
   },
   {
+    path: "tests/roms/vendor/gb-test-roms/dmg_sound/dmg_sound.gb",
+    algorithm: "md5",
+    hash: "cf1a393540f001fb3a7f2da1bc7fbc3f",
+  },
+  {
+    path: "tests/roms/vendor/gb-test-roms/dmg_sound/rom_singles/01-registers.gb",
+    algorithm: "md5",
+    hash: "c89dcc0761693f0a42baf6c6a560222f",
+  },
+  {
+    path: "tests/roms/vendor/gb-test-roms/dmg_sound/rom_singles/02-len ctr.gb",
+    algorithm: "md5",
+    hash: "6473a525d5ac88166abf834d83a87aef",
+  },
+  {
+    path: "tests/roms/vendor/gb-test-roms/dmg_sound/rom_singles/03-trigger.gb",
+    algorithm: "md5",
+    hash: "8c0fc255250a20767cbc69e38e2fd945",
+  },
+  {
+    path: "tests/roms/vendor/gb-test-roms/dmg_sound/rom_singles/04-sweep.gb",
+    algorithm: "md5",
+    hash: "62cc099e5ae87ad498a756a68113e79a",
+  },
+  {
+    path: "tests/roms/vendor/gb-test-roms/dmg_sound/rom_singles/05-sweep details.gb",
+    algorithm: "md5",
+    hash: "999232ac83f639a55743432a21149551",
+  },
+  {
+    path: "tests/roms/vendor/gb-test-roms/dmg_sound/rom_singles/06-overflow on trigger.gb",
+    algorithm: "md5",
+    hash: "6840a38816ae9aabe5c573b1d68e77d2",
+  },
+  {
+    path: "tests/roms/vendor/gb-test-roms/dmg_sound/rom_singles/07-len sweep period sync.gb",
+    algorithm: "md5",
+    hash: "ca858a1ff9850e3e5c0e67a23913f47e",
+  },
+  {
+    path: "tests/roms/vendor/gb-test-roms/dmg_sound/rom_singles/08-len ctr during power.gb",
+    algorithm: "md5",
+    hash: "554736cb56fa3eecfdbcc3dfe33ea158",
+  },
+  {
+    path: "tests/roms/vendor/gb-test-roms/dmg_sound/rom_singles/09-wave read while on.gb",
+    algorithm: "md5",
+    hash: "f5dcc6b28f1795cc7cd14c16262f158c",
+  },
+  {
+    path: "tests/roms/vendor/gb-test-roms/dmg_sound/rom_singles/10-wave trigger while on.gb",
+    algorithm: "md5",
+    hash: "f2a6e1c4a34bfe501b26f4e1e02e4d85",
+  },
+  {
+    path: "tests/roms/vendor/gb-test-roms/dmg_sound/rom_singles/11-regs after power.gb",
+    algorithm: "md5",
+    hash: "489878d2529014556d852df9f043fd07",
+  },
+  {
+    path: "tests/roms/vendor/gb-test-roms/dmg_sound/rom_singles/12-wave write while on.gb",
+    algorithm: "md5",
+    hash: "bf7c0da1e5ad89a5809d607a3c3d0888",
+  },
+  {
     path: "tests/roms/mooneye/LICENSE",
     algorithm: "sha256",
     hash: "8a9a9fe1603b7566d56978c89a6442ae1db2dd96042fb94c20b9647c47afae88",
@@ -186,5 +251,5 @@ if (sm83FileCount !== 500) {
 }
 
 console.log(
-  "Verified required fixtures: 2 Blargg MD5 hashes, 13 Mooneye timer ROMs, 13 Mooneye MBC1 ROMs, dmg-acid2 ROM/reference images with licenses, and 500 SingleStepTests files.",
+  "Verified required fixtures: 15 Blargg MD5 hashes (CPU/timing plus aggregate and 12 individual DMG sound ROMs), 13 Mooneye timer ROMs, 13 Mooneye MBC1 ROMs, dmg-acid2 ROM/reference images with licenses, and 500 SingleStepTests files.",
 );

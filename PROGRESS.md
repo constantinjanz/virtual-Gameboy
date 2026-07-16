@@ -10,7 +10,7 @@
 | 4 — PPU | Complete | dmg-acid2 framebuffer hash; 768 tests; 59.5 fps browser gate; typecheck; build |
 | 5 — Joypad | Implementation complete; acceptance pending | 791 tests; 517 ROM tests; typecheck; build; browser/Tetris pending |
 | 6 — MBC1 + MBC3 + persistence | Implementation complete; acceptance pending | 847 tests; 530 ROM checks; 13 Mooneye MBC1 ROMs; typecheck; build; browser/reload pending |
-| 7 — APU | Not started | — |
+| 7 — APU | Implementation complete; acceptance pending | 887 tests; 543 ROM checks; all 12 `dmg_sound` groups + aggregate; typecheck; build; audible browser/Tetris pending |
 | 8 — Polish | Not started | — |
 
 ## Milestone 1 — Scaffold + Cartridge
@@ -740,3 +740,174 @@ Automated mapper, persistence, regression, fixture-integrity, strict-type, and
 production-build gates pass. Final staff review found no remaining P0-P2
 implementation issue. The visible browser run and user-supplied real-reload
 battery-save check remain open, so Milestone 6 is not marked fully accepted.
+
+## Milestone 7 - APU + Browser Audio
+
+Implementation checkpoint on 2026-07-16. Milestone acceptance is still pending.
+
+### Delivered
+
+- Pure, DOM-free DMG APU with both pulse channels, CH1 frequency sweep, wave
+  channel, noise LFSR, all length/envelope clocks, NR10-NR52 power/register
+  behavior, stereo routing, volume, DAC polarity, and deterministic high-pass
+  filtering.
+- T-cycle-interleaved DIV-APU edges and channel timers. The timer, APU, MMU, and
+  GameBoy share one ordered four-T-cycle M-cycle path, including DIV-write
+  falling edges and exact active-wave-RAM fetch windows.
+- DMG CH3 startup latency, retained sample buffer, first sample position,
+  active wave-RAM redirection, and retrigger corruption behavior exercised by
+  Blargg groups 09, 10, and 12.
+- A core-owned 1,048,576 Hz stereo sample stream. Callback attachment changes
+  only outward delivery; mixer/filter state always advances deterministically.
+- Exact-phase allocation-free browser resampling, a producer/consumer shared
+  ring buffer, generation-safe transferable-buffer fallback, bounded underrun
+  recovery, and a ±0.5% buffer-fill rate controller.
+- AudioWorklet-only browser output with click-gesture startup, serialized
+  suspend/resume transitions, processor-failure recovery, a five-second startup
+  failure bound, and cross-origin isolation headers for SharedArrayBuffer.
+- Unit coverage for register masks/power, DIV sequencing, pulse duty, length,
+  envelope, sweep, wave access/corruption, noise periods/LFSR, mixing, filters,
+  resampling, rate control, and ring-buffer ordering/reset behavior.
+- Hash-pinned execution of Blargg's aggregate and all 12 individual
+  `dmg_sound` ROMs. The binaries remain local and gitignored under the existing
+  fixture policy; their exact audited MD5 values are checked before execution.
+
+### Accuracy and acceptance notes
+
+- Every available individual `dmg_sound` group and the aggregate pass. The
+  audited gb-test-roms bundle contains no separate `dsound` ROM, so no `dsound`
+  result is claimed and no unreviewed binary was downloaded to manufacture one.
+- NR10 pace writes initially reloaded the private sweep timer and failed Blargg
+  group 05, case 2. The fix preserves that timer and treats zero pace as 8 only
+  when it expires; a focused unit regression now protects the rule.
+- Visible post-boot audio register values are reproduced. The boot ROM's hidden
+  CH1 oscillator phase/length handoff is not described by the visible Pan Docs
+  power-up table, so it is deterministically normalized rather than claimed as
+  unit-exact.
+- Pan Docs describes a short, model-dependent analog fade when DACs disconnect.
+  The pure core uses an immediate deterministic disconnect instead of inventing
+  a physical-unit-specific transient.
+- The AudioWorklet shared and message transports compile and their queue,
+  reset-generation, resampler, and controller logic are unit-tested. The in-app
+  Chromium browser loaded the application with no console warning/error, but
+  its `AudioContext.resume()` remained pending after both automated and native
+  visible clicks. The bridge now reports that condition after five seconds;
+  live buffer consumption and audible output are not counted as browser passes.
+- Tetris music has not been heard because no commercial ROM was supplied or
+  added. This is the required manual Milestone 7 acceptance gate, alongside the
+  still-open Milestone 5 Tetris playability check.
+- The first full-suite run after T-cycle integration passed 886/887 tests but
+  the exhaustive Mooneye `bits_ramg` case exceeded Vitest's five-second host
+  timeout (6.68 seconds under concurrent load). It passed alone unchanged. The
+  final harness caps CPU-bound file workers and gives only the MBC1 group a
+  15-second host allowance; its eight-million-instruction ceiling and register
+  fingerprint remain unchanged. The final full run is 887/887 green.
+
+### Blargg sound acceptance
+
+`npm.cmd exec vitest run tests/roms/blargg-sound.test.ts -- --reporter=verbose`:
+
+```text
+ RUN  v4.1.10 C:/Users/saeja/OneDrive/Desktop/virtual Gameboy
+
+ ✓ tests/roms/blargg-sound.test.ts > Blargg DMG sound ROMs > 01-registers.gb passes 561ms
+ ✓ tests/roms/blargg-sound.test.ts > Blargg DMG sound ROMs > 02-len ctr.gb passes 3983ms
+ ✓ tests/roms/blargg-sound.test.ts > Blargg DMG sound ROMs > 03-trigger.gb passes 8246ms
+ ✓ tests/roms/blargg-sound.test.ts > Blargg DMG sound ROMs > 04-sweep.gb passes 549ms
+ ✓ tests/roms/blargg-sound.test.ts > Blargg DMG sound ROMs > 05-sweep details.gb passes 560ms
+ ✓ tests/roms/blargg-sound.test.ts > Blargg DMG sound ROMs > 06-overflow on trigger.gb passes 441ms
+ ✓ tests/roms/blargg-sound.test.ts > Blargg DMG sound ROMs > 07-len sweep period sync.gb passes 284ms
+ ✓ tests/roms/blargg-sound.test.ts > Blargg DMG sound ROMs > 08-len ctr during power.gb passes 606ms
+ ✓ tests/roms/blargg-sound.test.ts > Blargg DMG sound ROMs > 09-wave read while on.gb passes 297ms
+ ✓ tests/roms/blargg-sound.test.ts > Blargg DMG sound ROMs > 10-wave trigger while on.gb passes 1905ms
+ ✓ tests/roms/blargg-sound.test.ts > Blargg DMG sound ROMs > 11-regs after power.gb passes 323ms
+ ✓ tests/roms/blargg-sound.test.ts > Blargg DMG sound ROMs > 12-wave write while on.gb passes 1851ms
+ ✓ tests/roms/blargg-sound.test.ts > Blargg DMG sound ROMs > aggregate dmg_sound passes all groups 17512ms
+
+ Test Files  1 passed (1)
+      Tests  13 passed (13)
+   Start at  22:37:05
+   Duration  37.96s (transform 228ms, setup 0ms, import 303ms, tests 37.12s, environment 0ms)
+```
+
+### Browser attempt
+
+The real page loaded from Vite with the expected Milestone 7 controls and no
+console warning/error. Both Playwright and native visible-browser clicks reached
+the bounded environment failure:
+
+```text
+Sound could not start: The browser did not resume its AudioContext after the sound gesture.
+Console warnings/errors: []
+```
+
+This is recorded as an attempted but failed browser-audio gate, not as audible
+acceptance.
+
+### Verification
+
+`npm.cmd run test`:
+
+```text
+> virtual-gameboy@0.1.0 test
+> vitest run
+
+
+ RUN  v4.1.10 C:/Users/saeja/OneDrive/Desktop/virtual Gameboy
+
+
+ Test Files  16 passed (16)
+      Tests  887 passed (887)
+   Start at  22:41:28
+   Duration  68.54s (transform 25.91s, setup 0ms, import 5.97s, tests 187.03s, environment 6ms)
+```
+
+`npm.cmd run test:roms`:
+
+```text
+> virtual-gameboy@0.1.0 test:roms
+> node scripts/verify-rom-fixtures.mjs && vitest run tests/roms
+
+Verified required fixtures: 15 Blargg MD5 hashes (CPU/timing plus aggregate and 12 individual DMG sound ROMs), 13 Mooneye timer ROMs, 13 Mooneye MBC1 ROMs, dmg-acid2 ROM/reference images with licenses, and 500 SingleStepTests files.
+
+ RUN  v4.1.10 C:/Users/saeja/OneDrive/Desktop/virtual Gameboy
+
+
+ Test Files  5 passed (5)
+      Tests  543 passed (543)
+   Start at  22:42:45
+   Duration  63.44s (transform 23.20s, setup 0ms, import 4.86s, tests 169.02s, environment 2ms)
+```
+
+`npm.cmd run typecheck`:
+
+```text
+> virtual-gameboy@0.1.0 typecheck
+> tsc --noEmit -p tsconfig.core.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.test.json
+```
+
+`npm.cmd run build`:
+
+```text
+> virtual-gameboy@0.1.0 build
+> npm run typecheck && vite build
+
+
+> virtual-gameboy@0.1.0 typecheck
+> tsc --noEmit -p tsconfig.core.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.test.json
+
+vite v8.1.5 building client environment for production...
+transforming...✓ 21 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                         0.51 kB │ gzip:  0.32 kB
+dist/assets/audio-worklet-BWbKiVDx.js   4.26 kB
+dist/assets/index-CVV284Hm.css          2.96 kB │ gzip:  1.26 kB
+dist/assets/index-B2NRG8nq.js          70.69 kB │ gzip: 22.14 kB
+
+✓ built in 348ms
+```
+
+Automated APU, sound-ROM, regression, fixture-integrity, strict-type, and
+production-build gates pass. Audible browser output and user-supplied Tetris
+music remain open, so Milestone 7 is not marked fully accepted.

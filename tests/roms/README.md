@@ -36,7 +36,32 @@ Attribution: Shay Green (Blargg), Game Boy emulator test ROM suite. Mirror revis
 and hashes above are recorded for provenance, not as a claim that the mirror's
 contents are covered by the repository's own license.
 
-Run the mandatory, hash-checked CPU ROM gate with `npm run test:roms`. Unlike the
+Milestone 7 also runs the aggregate `dmg_sound/dmg_sound.gb` (MD5
+`cf1a393540f001fb3a7f2da1bc7fbc3f`) and every DMG sound single from the same
+pinned mirror. The fixture verifier checks these MD5 values before the ROM
+harness starts:
+
+```text
+01-registers.gb                 c89dcc0761693f0a42baf6c6a560222f
+02-len ctr.gb                   6473a525d5ac88166abf834d83a87aef
+03-trigger.gb                   8c0fc255250a20767cbc69e38e2fd945
+04-sweep.gb                     62cc099e5ae87ad498a756a68113e79a
+05-sweep details.gb             999232ac83f639a55743432a21149551
+06-overflow on trigger.gb       6840a38816ae9aabe5c573b1d68e77d2
+07-len sweep period sync.gb     ca858a1ff9850e3e5c0e67a23913f47e
+08-len ctr during power.gb      554736cb56fa3eecfdbcc3dfe33ea158
+09-wave read while on.gb        f5dcc6b28f1795cc7cd14c16262f158c
+10-wave trigger while on.gb     f2a6e1c4a34bfe501b26f4e1e02e4d85
+11-regs after power.gb          489878d2529014556d852df9f043fd07
+12-wave write while on.gb       bf7c0da1e5ad89a5809d607a3c3d0888
+```
+
+The audited Game Boy bundle contains `dmg_sound` and `cgb_sound`; it contains
+no separate `dsound` Game Boy ROM. No unverified binary is substituted under
+that name. Milestone 7 therefore reports the complete 12-ROM DMG suite and its
+aggregate explicitly.
+
+Run the mandatory, hash-checked CPU and sound ROM gate with `npm run test:roms`. Unlike the
 normal unit-test command's optional local-ROM discovery, this command fails if the
 Blargg files are missing, altered, or replaced, or if the SingleStepTests submodule
 is not initialized with all 500 JSON files.
