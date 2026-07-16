@@ -86,6 +86,10 @@ class SingleStepBus implements CpuBus {
     }
   }
 
+  public enterStop(): void {
+    // SingleStepTests do not model the external system counter.
+  }
+
   private set(address: number, value: number): void {
     if (this.#memory[address] === undefined) {
       throw new RangeError(`SingleStep bus address out of range: ${String(address)}.`);

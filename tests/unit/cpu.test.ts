@@ -12,10 +12,13 @@ interface BusCycle {
 class TestBus implements CpuBus {
   public readonly memory = new Uint8Array(0x10000);
   public readonly cycles: BusCycle[] = [];
+  public stopEntries = 0;
+  public onRead: ((address: number) => void) | undefined;
 
   public read(address: number): number {
     const value = this.peek(address);
     this.cycles.push({ kind: "read", address, value });
+    this.onRead?.(address);
     return value;
   }
 
@@ -43,6 +46,10 @@ class TestBus implements CpuBus {
     for (let cycle = 0; cycle < mCycles; cycle += 1) {
       this.cycles.push({ kind: "idle" });
     }
+  }
+
+  public enterStop(): void {
+    this.stopEntries += 1;
   }
 }
 
@@ -269,12 +276,37 @@ describe("Cpu interrupts and low-power states", () => {
     expect(cpu.pc).toBe(2);
   });
 
+  it("suppresses an opcode when an interrupt becomes pending during its fetch", () => {
+    const { bus, cpu } = setup([0x00], { ime: true });
+    bus.poke(0xffff, 0x04);
+    bus.onRead = (address) => {
+      if (address === 0x0000) {
+        bus.poke(0xff0f, 0x04);
+      }
+    };
+
+    expect(cpu.step()).toBe(5);
+
+    expect(cpu.pc).toBe(0x0050);
+    expect(cpu.sp).toBe(0xfffc);
+    expect(bus.peek(0xff0f) & 0x04).toBe(0);
+    expect(bus.cycles.map(({ kind }) => kind)).toEqual([
+      "read",
+      "idle",
+      "write",
+      "write",
+      "idle",
+    ]);
+  });
+
   it("implements deterministic STOP wake and invalid-opcode lock behavior", () => {
     const stopped = setup([0x10, 0x00, 0x00]);
     expect(stopped.cpu.step()).toBe(1);
     expect(stopped.cpu.stopped).toBe(true);
     expect(stopped.cpu.pc).toBe(2);
+    expect(stopped.bus.stopEntries).toBe(1);
     expect(stopped.cpu.step()).toBe(0);
+    expect(stopped.bus.stopEntries).toBe(1);
     stopped.cpu.wakeFromStop();
     expect(stopped.cpu.step()).toBe(1);
     expect(stopped.cpu.pc).toBe(3);

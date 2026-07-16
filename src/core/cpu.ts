@@ -163,6 +163,16 @@ export class Cpu {
     this.#cancelImeMaturation = false;
 
     const opcode = this.read(this.pc);
+    const fetchPending = this.pendingInterrupts();
+    if (this.ime && fetchPending !== 0) {
+      // HW-NOTE: An interrupt that becomes pending during the opcode-fetch
+      // M-cycle suppresses that opcode before PC advances. The discarded fetch
+      // supplies the first of the two interrupt wait states, keeping dispatch
+      // at five M-cycles total. Pan Docs, "Interrupts - Interrupt handling";
+      // hardware timing is exercised by Mooneye timer/rapid_toggle.
+      this.serviceInterrupt(fetchPending, 1);
+      return this.#instructionMCycles;
+    }
     if (this.#haltBug) {
       this.#haltBug = false;
     } else {
@@ -185,7 +195,7 @@ export class Cpu {
     );
   }
 
-  private serviceInterrupt(pending: number): void {
+  private serviceInterrupt(pending: number, waitStates = 2): void {
     let interruptIndex = 0;
     while ((pending & (1 << interruptIndex)) === 0) {
       interruptIndex += 1;
@@ -202,10 +212,12 @@ export class Cpu {
     const interruptFlags = this.#bus.peek(INTERRUPT_FLAG_ADDRESS);
     this.#bus.poke(INTERRUPT_FLAG_ADDRESS, interruptFlags & ~(1 << interruptIndex));
 
-    // HW-NOTE: Dispatch is two idle M-cycles, two stack writes, then one
-    // internal vector cycle. Pan Docs, "Interrupts - Interrupt handling".
-    this.idle();
-    this.idle();
+    // HW-NOTE: Dispatch is two wait-state M-cycles, two stack writes, then one
+    // internal vector cycle. A discarded fetch may already have supplied the
+    // first wait state. Pan Docs, "Interrupts - Interrupt handling".
+    for (let waitState = 0; waitState < waitStates; waitState += 1) {
+      this.idle();
+    }
     this.pushWithoutIdle(this.pc);
     this.idle();
     this.pc = vector;
@@ -303,6 +315,7 @@ export class Cpu {
       // another bus cycle and then waits for an explicit wake.
       // Pan Docs, "CPU Instruction Set" and gb-opcodes "STOP errata".
       this.pc = (this.pc + 1) & 0xffff;
+      this.#bus.enterStop();
       this.stopped = true;
       return;
     }

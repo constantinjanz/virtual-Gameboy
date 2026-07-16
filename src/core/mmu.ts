@@ -61,8 +61,9 @@ export class Mmu {
     this.#onSerialByte = options.onSerialByte;
     this.#timer = new Timer({
       // HW-NOTE: Pan Docs reports DIV=$AB at DMG boot-ROM hand-off but the
-      // lower counter byte is not observable. $CC is selected deterministically
-      // so the exposed byte is exact and subsequent edge timing is repeatable.
+      // lower counter byte is not directly readable. $CC is selected
+      // deterministically so the exposed byte is exact and subsequent edge
+      // timing is repeatable; its phase remains an explicit model assumption.
       // Pan Docs, "Power-Up Sequence - Hardware registers".
       dividerCounter: 0xabcc,
       requestInterrupt: () => {
@@ -119,6 +120,13 @@ export class Mmu {
     this.#mCycles = next;
     this.#timer.tickMCycles(mCycles);
     this.advanceSerialTransfer(mCycles);
+  }
+
+  public enterStop(): void {
+    // HW-NOTE: Entering STOP resets the complete system counter immediately;
+    // subsequent stopped CPU steps advance no cycles, so it remains frozen
+    // until wake. Pan Docs, "Timer and Divider Registers - DIV" and "Stopping".
+    this.#timer.resetSystemCounter();
   }
 
   private initializePostBootIo(): void {

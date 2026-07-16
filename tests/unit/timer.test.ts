@@ -63,6 +63,15 @@ describe("Timer", () => {
     expect(timer.read(TIMER_REGISTER.TIMA)).toBe(0x43);
   });
 
+  it("resets the system counter on STOP entry through the same falling-edge detector", () => {
+    const timer = new Timer({ dividerCounter: 0x1208, tac: 0x05, tima: 0x42 });
+
+    timer.resetSystemCounter();
+
+    expect(timer.dividerCounter).toBe(0);
+    expect(timer.read(TIMER_REGISTER.TIMA)).toBe(0x43);
+  });
+
   it("increments TIMA when a TAC write creates a falling edge", () => {
     const timer = new Timer({ dividerCounter: 0x0008, tac: 0x05, tima: 0x42 });
 

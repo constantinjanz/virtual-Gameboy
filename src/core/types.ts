@@ -41,6 +41,7 @@ export interface CpuBus {
   peek(address: number): number;
   poke(address: number, value: number): void;
   tick(mCycles?: number): void;
+  enterStop(): void;
 }
 
 export interface CpuState {

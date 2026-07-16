@@ -253,6 +253,84 @@ describe("Mmu timer integration", () => {
     expect(mmu.peek(0xff04)).toBe(0x00);
     expect(mmu.peek(0xff05)).toBe(0x21);
   });
+
+  it("resets DIV on STOP entry without advancing an M-cycle", () => {
+    const mmu = makeMmu();
+    mmu.poke(0xff05, 0x20);
+    mmu.poke(0xff07, 0x05);
+
+    mmu.enterStop();
+
+    expect(mmu.peek(0xff04)).toBe(0x00);
+    expect(mmu.peek(0xff05)).toBe(0x21);
+    expect(mmu.mCycles).toBe(0);
+  });
+
+  it("lets a TIMA write in overflow cycle A cancel reload and IF", () => {
+    const mmu = makeMmu();
+    mmu.poke(0xff04, 0x00);
+    mmu.poke(0xff05, 0xff);
+    mmu.poke(0xff06, 0x42);
+    mmu.poke(0xff07, 0x05);
+    mmu.poke(0xff0f, 0x00);
+    mmu.tick(3);
+
+    mmu.write(0xff05, 0x55);
+    mmu.tick();
+
+    expect(mmu.peek(0xff05)).toBe(0x55);
+    expect(mmu.peek(0xff0f) & 0x04).toBe(0x00);
+  });
+
+  it("ignores a TIMA write in reload cycle B and asserts IF", () => {
+    const mmu = makeMmu();
+    mmu.poke(0xff04, 0x00);
+    mmu.poke(0xff05, 0xff);
+    mmu.poke(0xff06, 0x42);
+    mmu.poke(0xff07, 0x05);
+    mmu.poke(0xff0f, 0x00);
+    mmu.tick(4);
+
+    mmu.write(0xff05, 0x55);
+
+    expect(mmu.peek(0xff05)).toBe(0x42);
+    expect(mmu.peek(0xff0f) & 0x04).toBe(0x04);
+  });
+
+  it("copies a TMA write into TIMA in reload cycle B", () => {
+    const mmu = makeMmu();
+    mmu.poke(0xff04, 0x00);
+    mmu.poke(0xff05, 0xff);
+    mmu.poke(0xff06, 0x42);
+    mmu.poke(0xff07, 0x05);
+    mmu.tick(4);
+
+    mmu.write(0xff06, 0x77);
+
+    expect(mmu.peek(0xff05)).toBe(0x77);
+    expect(mmu.peek(0xff06)).toBe(0x77);
+  });
+
+  it.each([
+    [0xff04, 0x00],
+    [0xff07, 0x00],
+  ])("does not cancel a pending reload when writing timer control $%s", (address, value) => {
+    const mmu = makeMmu();
+    mmu.poke(0xff04, 0x00);
+    mmu.poke(0xff05, 0xff);
+    mmu.poke(0xff06, 0x42);
+    mmu.poke(0xff07, 0x05);
+    mmu.poke(0xff0f, 0x00);
+    mmu.tick(3);
+
+    mmu.write(address, value);
+    expect(mmu.peek(0xff05)).toBe(0x00);
+    expect(mmu.peek(0xff0f) & 0x04).toBe(0x00);
+    mmu.tick();
+
+    expect(mmu.peek(0xff05)).toBe(0x42);
+    expect(mmu.peek(0xff0f) & 0x04).toBe(0x04);
+  });
 });
 
 describe("Mmu serial transfer", () => {

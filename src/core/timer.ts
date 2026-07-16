@@ -98,6 +98,10 @@ export class Timer {
         // HW-NOTE: A pending reload reads TMA when the reload occurs, so a
         // write in the delay window changes the value loaded into TIMA. Pan
         // Docs, "Timer Obscure Behaviour" / Timer overflow behavior.
+        // HW-NOTE: The summary timer-register page currently says the old TMA
+        // value is copied for a reload-cycle collision, while the detailed
+        // circuit page says the new value is copied. We follow the detailed
+        // behavior exercised by Mooneye's hardware-derived timer tests.
         this.#tma = value;
         if (this.#reloadJustOccurred) {
           this.#tima = value;
@@ -132,15 +136,21 @@ export class Timer {
     this.tickTCycles(mCycles * 4);
   }
 
-  private writeDivider(): void {
+  /** Resets the complete system counter without advancing emulated time. */
+  public resetSystemCounter(): void {
     const previousSignal = this.timerInputSignal();
     this.#dividerCounter = 0;
 
-    // HW-NOTE: DIV writes reset the whole internal counter. If that forces
-    // the selected timer input from high to low, the edge detector increments
-    // TIMA. Pan Docs, "Timer Obscure Behaviour" / DIV write:
-    // https://gbdev.io/pandocs/Timer_Obscure_Behaviour.html#div-write
+    // HW-NOTE: DIV writes and entering STOP reset the complete system
+    // counter. The timer observes the counter through a falling-edge detector,
+    // so resetting a selected high bit can increment TIMA. Pan Docs, "Timer
+    // Obscure Behaviour - System counter" and "DIV write".
+    // https://gbdev.io/pandocs/Timer_Obscure_Behaviour.html
     this.detectFallingEdge(previousSignal, this.timerInputSignal());
+  }
+
+  private writeDivider(): void {
+    this.resetSystemCounter();
   }
 
   private writeControl(value: number): void {
