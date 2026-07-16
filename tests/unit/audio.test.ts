@@ -13,17 +13,28 @@ import {
 
 describe("AudioResampler", () => {
   it("emits exactly the output sample rate after one native-rate second", () => {
+    // Every emitted frame is still checked, but comparing inline instead of
+    // calling expect() per frame keeps the assertion framework out of a
+    // million-iteration hot loop (~4s of overhead against ~0.1s of real work).
+    const tolerance = 0.5e-6;
     let emitted = 0;
+    let firstDeviation: { frame: number; left: number; right: number } | null =
+      null;
     const resampler = new AudioResampler(48_000, (left, right) => {
       emitted += 1;
-      expect(left).toBeCloseTo(0.25, 6);
-      expect(right).toBeCloseTo(-0.5, 6);
+      if (
+        firstDeviation === null &&
+        (Math.abs(left - 0.25) >= tolerance || Math.abs(right + 0.5) >= tolerance)
+      ) {
+        firstDeviation = { frame: emitted, left, right };
+      }
     });
 
     for (let sample = 0; sample < NATIVE_AUDIO_RATE; sample += 1) {
       resampler.push(0.25, -0.5);
     }
 
+    expect(firstDeviation).toBeNull();
     expect(emitted).toBe(48_000);
   });
 
