@@ -1,25 +1,26 @@
-# Milestone 5 - Joypad + First Real Game
+# Milestone 6 - MBC1 + MBC3 + Persistence
 
-- [x] Start `codex/milestone-5` from verified Milestone 4 commit `4ad9753`.
-- [x] Audit Pan Docs P1 matrix, interrupt edges, and DMG STOP wake behavior.
-- [x] Implement pure `joypad.ts` with deterministic button/state setters.
-- [x] Route FF00 through the MMU and request IF bit 4 on selected-line falling edges.
-- [x] Wake STOP on the correct external joypad edge without changing HALT semantics.
-- [x] Add focused matrix, selector, interrupt, multi-key, and STOP-wake unit tests.
-- [x] Add configurable keyboard mapping in `src/web/input.ts`.
-- [x] Integrate input with the browser shell, including repeat, blur, visibility, cancel, and default handling.
-- [x] Add a browser smoke for all mappings, lifecycle, both ROM load paths, STOP wake, canvas output, and bounded cadence.
-- [ ] Re-run the corrected smoke in a visible browser tab (the in-app browser blocked the final localhost rerun).
+- [x] Start `codex/milestone-6` from reviewed Milestone 5 commit `23d9f0d`.
+- [x] Audit Pan Docs MBC1/MBC3 banking, RTC latch, RAM enable, and header constraints.
+- [x] Define a pure cartridge RAM/battery interface without DOM dependencies.
+- [x] Complete MBC1 types `$01-$03`, including RAM banks, mode 0/1, masking, and forbidden-bank behavior.
+- [x] Implement MBC3 types `$0F-$13`, including ROM/RAM banking and deterministic frozen RTC registers/latching.
+- [x] Validate mapper-specific ROM/RAM sizes, truncated data, and source-data isolation.
+- [x] Add comprehensive mapper, RTC, battery import/export, and mutation-isolation unit tests.
+- [x] Add IndexedDB battery persistence keyed by exact parsed title plus stored global checksum.
+- [x] Load saves before starting emulation and flush dirty battery RAM safely on replacement/lifecycle events.
+- [x] Add browser persistence smoke coverage with generated non-commercial MBC3 ROM data.
+- [x] Add pinned Mooneye `emulator-only/mbc1/*` fixtures, hashes, license attribution, and headless acceptance coverage.
 - [x] Re-run all unit/ROM gates, strict typechecks, and the production build.
-- [x] Resolve staff-level review findings and record exact outputs in `PROGRESS.md`.
-- [x] Commit the implementation and stop for the user-supplied Tetris playability check.
+- [ ] Execute the visible browser persistence smoke; the in-app browser backend is unavailable in this environment.
+- [ ] Verify a user-supplied battery-save game across a real page reload.
+- [x] Resolve all P0-P2 implementation review findings and paste actual results into `PROGRESS.md`.
+- [x] Prepare the implementation checkpoint commit and stop for review.
 
 ## Review
 
-Three independent read-only reviews found and then cleared issues around ignored
-autorepeats, file-chooser focus/cancel behavior, hidden-tab cadence claims, MMU
-selector-edge coverage, and cadence upper bounds. The final staff and browser
-re-reviews reported no remaining actionable production findings.
-
-Automated core and build gates pass. Milestone acceptance remains open for a
-visible-tab browser-smoke rerun and the required user-supplied Tetris play test.
+Automated implementation gates are green. Staff review found no remaining
+P0-P2 implementation issue. The browser harness was typechecked and served with
+HTTP 200 responses, but no browser backend was available to execute it; a real
+page termination/reload with a user-supplied battery game therefore remains the
+acceptance gate. Milestone 5's Tetris check also remains open and is not claimed.

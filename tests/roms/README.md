@@ -41,11 +41,11 @@ normal unit-test command's optional local-ROM discovery, this command fails if t
 Blargg files are missing, altered, or replaced, or if the SingleStepTests submodule
 is not initialized with all 500 JSON files.
 
-## Mooneye timer acceptance ROMs
+## Mooneye timer and MBC1 ROMs
 
-The 13 Milestone 3 timer ROMs are committed under `tests/roms/mooneye` because
-Mooneye is explicitly MIT-licensed. The complete upstream license notice is kept
-at `tests/roms/mooneye/LICENSE`.
+The 13 Milestone 3 timer ROMs and 13 Milestone 6 MBC1 emulator-only ROMs are
+committed under `tests/roms/mooneye` because Mooneye is explicitly MIT-licensed.
+The complete upstream license notice is kept at `tests/roms/mooneye/LICENSE`.
 
 - Upstream: <https://github.com/Gekkio/mooneye-test-suite>
 - Official prebuilt bundle: `mts-20240926-1737-443f6e1`
@@ -70,12 +70,31 @@ tim11_div_trigger.gb 3f60bc3d2ba63bd9209706332dd6d0ef59ad09ada8dede0caa9e2e5132e
 tima_reload.gb 1ca70c725bd1e027b07d3058839bd140eccddd9f4ca41305c4f8ab3acaff8a98
 tima_write_reloading.gb 7d9a6d5ada792596621f8bfdf257112887b2dd01d98e0f91a253afd6e05d0540
 tma_write_reloading.gb e48ff98d4f363b92e92bdabe86253fcf63f648964e3a61e73d52aedcba3e5ab2
+bits_bank1.gb  77c698cb537d22ab00bef3907499853b415d6f03f2572c1e8f199dee9936f74b
+bits_bank2.gb  52cde75b4ec3c597ad112af1e24bc686e8354c9ed63f3df2cb571afa49f7ff38
+bits_mode.gb   68417ce068e9b94ab14b2dfbd3953d57c3110bc9c9e50dac69f3bdda665b68be
+bits_ramg.gb   14815d18d1ddb23c6a1e46c70ab3bbf273bf1c3aec580036362e576de0783675
+multicart_rom_8Mb.gb 71147f75818877994cca6a0c4c3f9fedacdd50466e1134b743e9d79844995192
+ram_64kb.gb    df747907b4639a91cf4b61a3d342f0c7728b6e618e66ea569c6311d312f86e36
+ram_256kb.gb   c6fdd46418adb4b23356740a8e2bc849c65e4a19605d290f07c49e73048a8037
+rom_512kb.gb   9848621544e7acfade18694bbf430b713a552ce95dd1d59d04c0c49852b78d4b
+rom_1Mb.gb     22e19e9222b7c531480ab0b569c0a3d9c478cd4128d5a4dc579d39a7cc2d7384
+rom_2Mb.gb     1bebe8536ed6179854230239d0b1f67c7d8e5d7aa59877487465bc0154ced5c6
+rom_4Mb.gb     6ba3f62b876becde96dfd130ba050962d7ac5b526d0beb3add738693d1c3526b
+rom_8Mb.gb     318a9849f2c1a135fa6dbfd8916dda671c58d65fc305d101a5a15e3227fe61cf
+rom_16Mb.gb    1e6caad540828cf79a9928ed49b8709a56ba4d7436f7fded6fcf005dbfd71a2a
 ```
 
 The harness recognizes Mooneye's documented `LD B,B` breakpoint and asserts the
 pass register fingerprint `B/C/D/E/H/L = 3/5/8/13/21/34`. It initializes SC to
 `$FF`, as allowed when no external serial runner is attached; PPU/LY timing uses
 the production core.
+
+The MBC1 group runs the complete upstream `emulator-only/mbc1` directory,
+including connected-register-bit checks, 8 KiB/32 KiB external RAM, all
+supported ROM capacities through 2 MiB, and the MBC1M multicart case. The same
+documented pass fingerprint is required; no ROM-specific result handling is
+used.
 
 ## dmg-acid2
 

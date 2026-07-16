@@ -15,6 +15,7 @@ interface FakeRomOptions {
   readonly cartridgeType?: number;
   readonly romSize?: number;
   readonly ramSize?: number;
+  readonly globalChecksum?: number;
 }
 
 function computeHeaderChecksum(rom: Uint8Array): number {
@@ -39,6 +40,9 @@ function makeFakeRom(options: FakeRomOptions = {}): Uint8Array {
   rom[0x147] = options.cartridgeType ?? 0x00;
   rom[0x148] = options.romSize ?? 0x00;
   rom[0x149] = options.ramSize ?? 0x00;
+  const globalChecksum = options.globalChecksum ?? 0x0000;
+  rom[0x14e] = globalChecksum >>> 8;
+  rom[0x14f] = globalChecksum & 0xff;
   rom[0x14d] = computeHeaderChecksum(rom);
   return rom;
 }
@@ -88,6 +92,7 @@ describe("parseCartridgeHeader", () => {
         computed: rom[0x14d],
         valid: true,
       },
+      globalChecksum: 0x0000,
     });
   });
 
@@ -214,6 +219,13 @@ describe("parseCartridgeHeader", () => {
     });
   });
 
+  it("parses the stored global checksum as an unverified big-endian identity", () => {
+    const header = parseCartridgeHeader(makeFakeRom({ globalChecksum: 0x04a2 }));
+
+    expect(header.globalChecksum).toBe(0x04a2);
+    expect(header.headerChecksum.valid).toBe(true);
+  });
+
   it("exposes unknown type and size fields without rejecting the header", () => {
     const header = parseCartridgeHeader(
       makeFakeRom({ cartridgeType: 0x04, romSize: 0x09, ramSize: 0x06 }),
@@ -321,7 +333,7 @@ describe("createCartridge", () => {
 
   it("rejects valid headers for unsupported mapper types", () => {
     expectCartridgeError(
-      () => createCartridge(makeFakeRom({ cartridgeType: 0x02 })),
+      () => createCartridge(makeFakeRom({ cartridgeType: 0x05 })),
       "UNSUPPORTED_CARTRIDGE_TYPE",
     );
   });

@@ -27,12 +27,20 @@ export interface CartridgeHeader {
   readonly ramSize: CartridgeSizeDescriptor;
   readonly actualRomSizeBytes: number;
   readonly headerChecksum: HeaderChecksum;
+  readonly globalChecksum: number;
 }
 
 export interface Cartridge {
   readonly header: CartridgeHeader;
+  readonly hasBattery: boolean;
+  readonly ramSizeBytes: number;
+  readonly ramDirty: boolean;
+  readonly ramRevision: number;
   read(address: number): number;
   write(address: number, value: number): void;
+  exportRam(): Uint8Array;
+  importRam(data: Uint8Array): void;
+  markRamPersisted(revision: number): void;
 }
 
 export interface CpuBus {

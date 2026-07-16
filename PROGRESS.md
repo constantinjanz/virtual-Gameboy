@@ -9,7 +9,7 @@
 | 3 — Timer + Interrupt timing | Complete | 13 Mooneye timer ROMs; 742 tests; typecheck; build |
 | 4 — PPU | Complete | dmg-acid2 framebuffer hash; 768 tests; 59.5 fps browser gate; typecheck; build |
 | 5 — Joypad | Implementation complete; acceptance pending | 791 tests; 517 ROM tests; typecheck; build; browser/Tetris pending |
-| 6 — MBC1 + MBC3 + persistence | Not started | — |
+| 6 — MBC1 + MBC3 + persistence | Implementation complete; acceptance pending | 847 tests; 530 ROM checks; 13 Mooneye MBC1 ROMs; typecheck; build; browser/reload pending |
 | 7 — APU | Not started | — |
 | 8 — Polish | Not started | — |
 
@@ -603,4 +603,140 @@ dist/assets/index-BScXXjgE.js   41.97 kB │ gzip: 13.81 kB
 
 Automated core, regression, typecheck, build, and review gates pass. The
 visible-tab browser smoke and user-supplied Tetris playability checks remain
-open, so Milestone 5 is not marked complete and Milestone 6 has not started.
+open, so Milestone 5 is not marked complete. Milestone 6 implementation then
+proceeded at the user's direction without retroactively closing those gates.
+
+## Milestone 6 - MBC1 + MBC3 + Persistence
+
+Implementation checkpoint on 2026-07-16. Milestone acceptance is still pending.
+
+### Delivered
+
+- Pure-core MBC1 types `$01-$03` with literal register state, ROM/RAM banking
+  modes, connected-address-line masking, RAM enable semantics, 8 KiB/32 KiB
+  SRAM, batteries, and MBC1M multicart wiring/detection.
+- MBC3 types `$0F-$13` with seven-bit ROM banking, RAM banks, shared RAM/RTC
+  enable, deterministic frozen live/latched RTC registers, exact `$00->$01`
+  latching, and documented invalid-value masks.
+- Mapper-specific type/ROM/RAM validation through 2 MiB, immutable declared-ROM
+  cloning, trailing-padding tolerance, and truncated-data rejection.
+- A DOM-free battery-RAM contract with exact-size import/export copies, dirty
+  revisions, and stale-async-write protection.
+- IndexedDB SRAM storage keyed by exact parsed title plus the stored big-endian
+  global checksum. Saves load before execution and flush periodically, on ROM
+  replacement, `pagehide`, and hidden-document transitions.
+- Serialized ROM inspections and per-key storage operations. A failed final
+  save resumes the current game; a failed load blocks both startup and later
+  writes so unread storage cannot be overwritten by fresh SRAM.
+- A generated, non-commercial MBC3 browser smoke covering store clone isolation,
+  immediate replacement flush, restore-driven execution, synthetic `pagehide`,
+  and periodic flushing. The harness is development-only.
+- The complete 13-ROM Mooneye `emulator-only/mbc1` set from the pinned official
+  MIT-licensed bundle, with SHA-256 verification and the unchanged register
+  fingerprint pass protocol.
+
+### Accuracy and persistence notes
+
+- Fresh cartridge SRAM is deterministically filled with `$FF`; physical SRAM
+  power-up contents are unspecified.
+- Pan Docs describes MBC1M detection as a heuristic. This implementation
+  requires the bank `$10` Nintendo logo and a valid embedded header checksum,
+  reducing false positives at the cost of not detecting damaged/nonstandard
+  subheaders.
+- MBC3 selectors `$04-$07` mirror the four physical RAM banks through connected
+  address bits. Pan Docs documents the selectors and 32 KiB maximum but does
+  not explicitly state absent-bank behavior; this remains a documented
+  hardware inference.
+- The MBC3 RTC is intentionally a frozen functional stub: live writes, masks,
+  gating, and latch snapshots work, but it does not advance. RTC register state
+  is session-only and is not included in the SRAM persistence record; timer-only
+  type `$0F` therefore has no persisted payload in this milestone.
+- Mooneye `bits_ramg` is exhaustive and upstream budgets 360 frames. Its larger
+  harness limit reflects that expected workload; traces showed forward progress
+  through the address/value probe, and all 13 MBC1 ROMs pass without result
+  special-casing.
+- The browser smoke page and both transformed modules were served successfully
+  by Vite (`HTTP 200`), but the in-app browser backend was unavailable. Source
+  inspection and HTTP serving are not counted as a browser pass. Its synthetic
+  `pagehide` also does not prove persistence across actual termination/reload.
+- No commercial ROM was added or downloaded. A user-supplied battery game
+  across a real page reload remains the required manual acceptance gate.
+
+### Verification
+
+`npm.cmd run test`:
+
+```text
+> virtual-gameboy@0.1.0 test
+> vitest run
+
+
+ RUN  v4.1.10 C:/Users/saeja/OneDrive/Desktop/virtual Gameboy
+
+
+ Test Files  13 passed (13)
+      Tests  847 passed (847)
+   Start at  19:57:05
+   Duration  28.03s (transform 20.26s, setup 0ms, import 15.04s, tests 60.14s, environment 7ms)
+```
+
+`npm.cmd run test:roms`:
+
+```text
+> virtual-gameboy@0.1.0 test:roms
+> node scripts/verify-rom-fixtures.mjs && vitest run tests/roms
+
+Verified required fixtures: 2 Blargg MD5 hashes, 13 Mooneye timer ROMs, 13 Mooneye MBC1 ROMs, dmg-acid2 ROM/reference images with licenses, and 500 SingleStepTests files.
+
+ RUN  v4.1.10 C:/Users/saeja/OneDrive/Desktop/virtual Gameboy
+
+
+ Test Files  4 passed (4)
+      Tests  530 passed (530)
+   Start at  19:57:41
+   Duration  27.22s (transform 16.59s, setup 0ms, import 4.31s, tests 58.18s, environment 1ms)
+```
+
+`npm.cmd run typecheck`:
+
+```text
+> virtual-gameboy@0.1.0 typecheck
+> tsc --noEmit -p tsconfig.core.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.test.json
+```
+
+`npm.cmd run build`:
+
+```text
+> virtual-gameboy@0.1.0 build
+> npm run typecheck && vite build
+
+
+> virtual-gameboy@0.1.0 typecheck
+> tsc --noEmit -p tsconfig.core.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.test.json
+
+vite v8.1.5 building client environment for production...
+transforming...✓ 15 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                  0.51 kB │ gzip:  0.32 kB
+dist/assets/index-D24olAmg.css   2.56 kB │ gzip:  1.17 kB
+dist/assets/index-_jR7bq9D.js   50.16 kB │ gzip: 16.32 kB
+
+✓ built in 143ms
+```
+
+Vite development-server reachability for the browser harness:
+
+```text
+PageStatus  : 200
+MainStatus  : 200
+SmokeStatus : 200
+PageBytes   : 535
+MainBytes   : 47651
+SmokeBytes  : 25574
+```
+
+Automated mapper, persistence, regression, fixture-integrity, strict-type, and
+production-build gates pass. Final staff review found no remaining P0-P2
+implementation issue. The visible browser run and user-supplied real-reload
+battery-save check remain open, so Milestone 6 is not marked fully accepted.

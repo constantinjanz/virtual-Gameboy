@@ -83,6 +83,71 @@ const fixtures = [
     hash: "e48ff98d4f363b92e92bdabe86253fcf63f648964e3a61e73d52aedcba3e5ab2",
   },
   {
+    path: "tests/roms/mooneye/emulator-only/mbc1/bits_bank1.gb",
+    algorithm: "sha256",
+    hash: "77c698cb537d22ab00bef3907499853b415d6f03f2572c1e8f199dee9936f74b",
+  },
+  {
+    path: "tests/roms/mooneye/emulator-only/mbc1/bits_bank2.gb",
+    algorithm: "sha256",
+    hash: "52cde75b4ec3c597ad112af1e24bc686e8354c9ed63f3df2cb571afa49f7ff38",
+  },
+  {
+    path: "tests/roms/mooneye/emulator-only/mbc1/bits_mode.gb",
+    algorithm: "sha256",
+    hash: "68417ce068e9b94ab14b2dfbd3953d57c3110bc9c9e50dac69f3bdda665b68be",
+  },
+  {
+    path: "tests/roms/mooneye/emulator-only/mbc1/bits_ramg.gb",
+    algorithm: "sha256",
+    hash: "14815d18d1ddb23c6a1e46c70ab3bbf273bf1c3aec580036362e576de0783675",
+  },
+  {
+    path: "tests/roms/mooneye/emulator-only/mbc1/multicart_rom_8Mb.gb",
+    algorithm: "sha256",
+    hash: "71147f75818877994cca6a0c4c3f9fedacdd50466e1134b743e9d79844995192",
+  },
+  {
+    path: "tests/roms/mooneye/emulator-only/mbc1/ram_64kb.gb",
+    algorithm: "sha256",
+    hash: "df747907b4639a91cf4b61a3d342f0c7728b6e618e66ea569c6311d312f86e36",
+  },
+  {
+    path: "tests/roms/mooneye/emulator-only/mbc1/ram_256kb.gb",
+    algorithm: "sha256",
+    hash: "c6fdd46418adb4b23356740a8e2bc849c65e4a19605d290f07c49e73048a8037",
+  },
+  {
+    path: "tests/roms/mooneye/emulator-only/mbc1/rom_512kb.gb",
+    algorithm: "sha256",
+    hash: "9848621544e7acfade18694bbf430b713a552ce95dd1d59d04c0c49852b78d4b",
+  },
+  {
+    path: "tests/roms/mooneye/emulator-only/mbc1/rom_1Mb.gb",
+    algorithm: "sha256",
+    hash: "22e19e9222b7c531480ab0b569c0a3d9c478cd4128d5a4dc579d39a7cc2d7384",
+  },
+  {
+    path: "tests/roms/mooneye/emulator-only/mbc1/rom_2Mb.gb",
+    algorithm: "sha256",
+    hash: "1bebe8536ed6179854230239d0b1f67c7d8e5d7aa59877487465bc0154ced5c6",
+  },
+  {
+    path: "tests/roms/mooneye/emulator-only/mbc1/rom_4Mb.gb",
+    algorithm: "sha256",
+    hash: "6ba3f62b876becde96dfd130ba050962d7ac5b526d0beb3add738693d1c3526b",
+  },
+  {
+    path: "tests/roms/mooneye/emulator-only/mbc1/rom_8Mb.gb",
+    algorithm: "sha256",
+    hash: "318a9849f2c1a135fa6dbfd8916dda671c58d65fc305d101a5a15e3227fe61cf",
+  },
+  {
+    path: "tests/roms/mooneye/emulator-only/mbc1/rom_16Mb.gb",
+    algorithm: "sha256",
+    hash: "1e6caad540828cf79a9928ed49b8709a56ba4d7436f7fded6fcf005dbfd71a2a",
+  },
+  {
     path: "tests/roms/dmg-acid2/dmg-acid2.gb",
     algorithm: "sha256",
     hash: "464e14b7d42e7feea0b7ede42be7071dc88913f75b9ffa444299424b63d1dff1",
@@ -121,5 +186,5 @@ if (sm83FileCount !== 500) {
 }
 
 console.log(
-  "Verified required fixtures: 2 Blargg MD5 hashes, 13 Mooneye timer ROMs, dmg-acid2 ROM/reference images with licenses, and 500 SingleStepTests files.",
+  "Verified required fixtures: 2 Blargg MD5 hashes, 13 Mooneye timer ROMs, 13 Mooneye MBC1 ROMs, dmg-acid2 ROM/reference images with licenses, and 500 SingleStepTests files.",
 );

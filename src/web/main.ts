@@ -11,6 +11,8 @@ import type {
 } from "../core/types";
 import { attachKeyboardInput } from "./input";
 import type { KeyboardInput } from "./input";
+import { BatteryPersistence } from "./save-persistence";
+import { IndexedDbBatterySaveStore } from "./saves";
 import "./styles.css";
 
 type StatusKind = "neutral" | "success" | "warning" | "error";
@@ -20,6 +22,7 @@ const MAXIMUM_ROM_BYTES = 8 * 1024 * 1024;
 const DMG_CLOCK_HZ = 4_194_304;
 const FRAME_DURATION_MS = 1000 / (DMG_CLOCK_HZ / DOTS_PER_FRAME);
 const MAXIMUM_CATCH_UP_FRAMES = 4;
+const BATTERY_FLUSH_INTERVAL_MS = 1_000;
 const CLASSIC_DMG_PALETTE = [
   [224, 248, 208],
   [136, 192, 112],
@@ -34,6 +37,10 @@ let keyboardInput: KeyboardInput | null = null;
 let animationFrameId: number | null = null;
 let previousAnimationTimestamp: number | null = null;
 let accumulatedFrameTimeMs = 0;
+let previousBatteryFlushTimestamp = 0;
+let inspectionQueue: Promise<void> = Promise.resolve();
+
+const batteryPersistence = new BatteryPersistence(new IndexedDbBatterySaveStore(indexedDB));
 
 const app = document.querySelector<HTMLElement>("#app");
 if (app === null) {
@@ -42,7 +49,7 @@ if (app === null) {
 
 app.innerHTML = `
   <section class="shell">
-    <p class="eyebrow">Milestone 5 - Joypad and controls</p>
+    <p class="eyebrow">Milestone 6 - Cartridge persistence</p>
     <h1>Virtual Game Boy</h1>
     <p class="intro">
       Drop a Game Boy ROM to run it entirely in this browser. The file never
@@ -163,12 +170,18 @@ function renderHeader(fileName: string, header: CartridgeHeader): void {
     "Header checksum",
     `${hexadecimal(header.headerChecksum.stored)} stored - ${hexadecimal(header.headerChecksum.computed)} computed - ${header.headerChecksum.valid ? "valid" : "invalid"}`,
   );
+  appendDetail(list, "Global checksum", hexadecimal(header.globalChecksum, 4));
 
   details.replaceChildren(heading, list);
   details.hidden = false;
 }
 
-function loadCartridge(fileName: string, rom: Uint8Array, header: CartridgeHeader): void {
+async function loadCartridge(
+  fileName: string,
+  rom: Uint8Array,
+  header: CartridgeHeader,
+  inspectionId: number,
+): Promise<void> {
   if (!header.headerChecksum.valid) {
     setStatus("Header inspected, but its checksum is invalid. Cartridge creation was refused.", "error");
     return;
@@ -176,8 +189,29 @@ function loadCartridge(fileName: string, rom: Uint8Array, header: CartridgeHeade
 
   try {
     const cartridge = createCartridge(rom);
+    let saveRestored = false;
+    try {
+      saveRestored = await batteryPersistence.load(cartridge);
+    } catch (error: unknown) {
+      if (inspectionId !== latestInspectionId) {
+        return;
+      }
+      const message = error instanceof Error ? error.message : "Unknown save-storage error.";
+      setStatus(
+        `Battery save could not be loaded, so emulation was not started to protect existing data: ${message}`,
+        "error",
+      );
+      return;
+    }
+    if (inspectionId !== latestInspectionId) {
+      return;
+    }
     startEmulator(new GameBoy(cartridge), fileName);
-    setStatus(`${fileName} is running locally. Target cadence: 59.7 frames per second.`, "success");
+    const saveMessage = saveRestored ? " Battery save restored." : "";
+    setStatus(
+      `${fileName} is running locally. Target cadence: 59.7 frames per second.${saveMessage}`,
+      "success",
+    );
   } catch (error: unknown) {
     if (error instanceof CartridgeError && error.code === "UNSUPPORTED_CARTRIDGE_TYPE") {
       setStatus(`Header checksum passed. ${header.cartridgeType.name} is not implemented yet.`, "warning");
@@ -188,9 +222,25 @@ function loadCartridge(fileName: string, rom: Uint8Array, header: CartridgeHeade
   }
 }
 
-async function inspectFile(file: File): Promise<void> {
-  const inspectionId = ++latestInspectionId;
-  stopEmulator();
+async function inspectFile(file: File, inspectionId: number): Promise<void> {
+  if (inspectionId !== latestInspectionId) {
+    return;
+  }
+  try {
+    await stopEmulator();
+  } catch (error: unknown) {
+    if (inspectionId === latestInspectionId) {
+      const message = error instanceof Error ? error.message : "Unknown save-storage error.";
+      setStatus(
+        `Could not switch ROM because the current battery save failed. The current game resumed: ${message}`,
+        "warning",
+      );
+    }
+    return;
+  }
+  if (inspectionId !== latestInspectionId) {
+    return;
+  }
   details.hidden = true;
   details.replaceChildren();
 
@@ -219,7 +269,7 @@ async function inspectFile(file: File): Promise<void> {
     }
     const header = parseCartridgeHeader(rom);
     renderHeader(file.name, header);
-    loadCartridge(file.name, rom, header);
+    await loadCartridge(file.name, rom, header, inspectionId);
   } catch (error: unknown) {
     if (inspectionId !== latestInspectionId) {
       return;
@@ -230,7 +280,9 @@ async function inspectFile(file: File): Promise<void> {
 }
 
 function startEmulator(gameBoy: GameBoy, fileName: string): void {
-  stopEmulator();
+  if (activeGameBoy !== null) {
+    throw new Error("Cannot start a second emulator before stopping the active one.");
+  }
   activeGameBoy = gameBoy;
   activeFileName = fileName;
   keyboardInput = attachKeyboardInput(window, (pressedButtons) => {
@@ -238,6 +290,7 @@ function startEmulator(gameBoy: GameBoy, fileName: string): void {
   });
   previousAnimationTimestamp = null;
   accumulatedFrameTimeMs = FRAME_DURATION_MS;
+  previousBatteryFlushTimestamp = performance.now();
   screenPanel.hidden = false;
   updateCanvasScale();
   screen.dataset.frameCounter = gameBoy.ppu.frameCounter.toString();
@@ -245,7 +298,9 @@ function startEmulator(gameBoy: GameBoy, fileName: string): void {
   animationFrameId = requestAnimationFrame(animate);
 }
 
-function stopEmulator(): void {
+async function stopEmulator(): Promise<void> {
+  const previousGameBoy = activeGameBoy;
+  const previousFileName = activeFileName;
   activeGameBoy = null;
   activeFileName = null;
   const previousKeyboardInput = keyboardInput;
@@ -258,6 +313,23 @@ function stopEmulator(): void {
     animationFrameId = null;
   }
   screenPanel.hidden = true;
+  if (previousGameBoy === null) {
+    return;
+  }
+  try {
+    await batteryPersistence.flush(previousGameBoy.cartridge);
+  } catch (error: unknown) {
+    startEmulator(previousGameBoy, previousFileName ?? "ROM");
+    throw error;
+  }
+}
+
+function queueInspection(file: File): void {
+  const inspectionId = ++latestInspectionId;
+  inspectionQueue = inspectionQueue.then(
+    () => inspectFile(file, inspectionId),
+    () => inspectFile(file, inspectionId),
+  );
 }
 
 function animate(timestamp: number): void {
@@ -278,6 +350,7 @@ function animate(timestamp: number): void {
       const frameBefore = gameBoy.ppu.frameCounter;
       gameBoy.runFrame();
       if (gameBoy.ppu.frameCounter === frameBefore) {
+        queueBatteryFlush(gameBoy);
         setStatus("Emulation entered STOP. Press a selected control to resume.", "warning");
         return;
       }
@@ -286,6 +359,7 @@ function animate(timestamp: number): void {
     }
   } catch (error: unknown) {
     const message = error instanceof Error ? error.message : "Unknown emulation error.";
+    queueBatteryFlush(gameBoy);
     setStatus(`Emulation stopped: ${message}`, "error");
     activeGameBoy = null;
     activeFileName = null;
@@ -299,7 +373,24 @@ function animate(timestamp: number): void {
     screen.dataset.frameCounter = gameBoy.ppu.frameCounter.toString();
     renderFramebuffer(gameBoy.ppu.framebuffer);
   }
+  if (timestamp - previousBatteryFlushTimestamp >= BATTERY_FLUSH_INTERVAL_MS) {
+    previousBatteryFlushTimestamp = timestamp;
+    queueBatteryFlush(gameBoy);
+  }
   animationFrameId = requestAnimationFrame(animate);
+}
+
+function queueBatteryFlush(gameBoy: GameBoy): void {
+  if (!gameBoy.cartridge.ramDirty) {
+    return;
+  }
+  void batteryPersistence.flush(gameBoy.cartridge).catch((error: unknown) => {
+    if (activeGameBoy !== gameBoy) {
+      return;
+    }
+    const message = error instanceof Error ? error.message : "Unknown save-storage error.";
+    setStatus(`Battery save failed; progress remains in memory: ${message}`, "warning");
+  });
 }
 
 function handleJoypadState(gameBoy: GameBoy, pressedButtons: number): void {
@@ -348,7 +439,7 @@ romInput.addEventListener("change", () => {
   romInput.blur();
   const file = romInput.files?.item(0);
   if (file !== null && file !== undefined) {
-    void inspectFile(file);
+    queueInspection(file);
   }
 });
 
@@ -379,8 +470,18 @@ dropZone.addEventListener("drop", (event: DragEvent) => {
   }
   const file = files.item(0);
   if (file !== null) {
-    void inspectFile(file);
+    queueInspection(file);
   }
 });
 
 window.addEventListener("resize", updateCanvasScale);
+window.addEventListener("pagehide", () => {
+  if (activeGameBoy !== null) {
+    queueBatteryFlush(activeGameBoy);
+  }
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden" && activeGameBoy !== null) {
+    queueBatteryFlush(activeGameBoy);
+  }
+});
