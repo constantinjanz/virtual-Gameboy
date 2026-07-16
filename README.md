@@ -138,6 +138,7 @@ npm run build
 | Mooneye MBC1 | All 13 `emulator-only/mbc1` ROMs pass |
 | dmg-acid2 | Framebuffer matches the canonical DMG reference hash |
 | Blargg sound | All 12 individual `dmg_sound` groups and aggregate pass |
+| Manual browser game | User-supplied MBC1 game loaded, played, and produced audible sound at 1x |
 | Type/build | Strict core/web/test configs and production build pass |
 
 Exact commands, unedited output, fixture revisions/hashes, honest failed or

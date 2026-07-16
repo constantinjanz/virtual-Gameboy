@@ -8,9 +8,9 @@
 | 2 — CPU | Complete | 500 SM83 opcode files; Blargg CPU/timing; 720 tests; typecheck; build |
 | 3 — Timer + Interrupt timing | Complete | 13 Mooneye timer ROMs; 742 tests; typecheck; build |
 | 4 — PPU | Complete | dmg-acid2 framebuffer hash; 768 tests; 59.5 fps browser gate; typecheck; build |
-| 5 — Joypad | Implementation complete; acceptance pending | 791 tests; 517 ROM tests; typecheck; build; browser/Tetris pending |
-| 6 — MBC1 + MBC3 + persistence | Implementation complete; acceptance pending | 847 tests; 530 ROM checks; 13 Mooneye MBC1 ROMs; typecheck; build; browser/reload pending |
-| 7 — APU | Implementation complete; acceptance pending | 887 tests; 543 ROM checks; all 12 `dmg_sound` groups + aggregate; typecheck; build; audible browser/Tetris pending |
+| 5 — Joypad | Implementation complete; acceptance pending | 791 tests; 517 ROM tests; real-game browser smoke passed; Tetris start-to-finish pending |
+| 6 — MBC1 + MBC3 + persistence | Implementation complete; acceptance pending | 847 tests; 530 ROM checks; 13 Mooneye MBC1 ROMs; real MBC1 game loaded; save reload pending |
+| 7 — APU | Implementation complete; acceptance pending | 887 tests; 543 ROM checks; all 12 `dmg_sound` groups + aggregate; audible 1x browser output passed; Tetris music pending |
 | 8 — Polish | Implementation complete; manual acceptance pending | 897 tests; 543 ROM checks; control/responsive browser smoke; controlled offline reload; typecheck; build |
 
 ## Milestone 1 — Scaffold + Cartridge
@@ -1087,3 +1087,28 @@ regression, ROM-fixture, strict-type, and production-build gates pass. Native
 fullscreen, audible browser sound, battery reload with a real game, and Tetris
 playability/music remain manual user acceptance items, so the project status
 does not overstate those results.
+
+### Manual acceptance update - 2026-07-17
+
+The user loaded a personally supplied DMG game through the production page,
+enabled sound, exercised gameplay, and reported `WORKS`. A read-only inspection
+of that same live page captured the following state:
+
+```text
+Header checksum: valid
+Cartridge type: MBC1+RAM+BATTERY ($03)
+Declared ROM/RAM: 256 KiB / 8 KiB
+Host state: paused cleanly after testing, speed 1x, classic palette
+Frame counter: 6342
+Audio transport: shared AudioWorklet ring buffer
+Audio context: running
+Audio underruns: 0
+Audio processor failed: false
+```
+
+This is a manual pass for production ROM loading, real-game execution, gameplay
+input, and audible 1x browser output. It is not a start-to-finish compatibility
+claim, and it does not close the separate native-fullscreen or battery-save
+reload gates. The supplied ROM remains untracked and is not part of the project;
+root-level `.gb` files are now ignored to prevent accidental commits while
+open-source fixtures remain scoped to `tests/roms/`.

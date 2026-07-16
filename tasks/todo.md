@@ -28,3 +28,11 @@ Chrome removed Lighthouse's PWA category, so installability/offline criteria
 were checked directly rather than claiming an obsolete score. Milestones 5-7
 still have the explicit user-supplied-game/browser-audio acceptance gaps listed
 in `PROGRESS.md`.
+
+## Manual acceptance follow-up - 2026-07-17
+
+- [x] Inspect the live production page after the user's `WORKS` confirmation.
+- [x] Confirm continued frame execution and healthy AudioWorklet telemetry.
+- [x] Add a repository-root `.gb` ignore guard without hiding test fixtures.
+- [x] Record only the gameplay/audio scope actually exercised by the user.
+- [x] Commit the acceptance record without staging the user's source edits or ROM.
