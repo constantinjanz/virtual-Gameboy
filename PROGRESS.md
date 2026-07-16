@@ -7,7 +7,7 @@
 | 1 — Scaffold + Cartridge | Complete | 81 unit tests; typecheck; build; browser smoke |
 | 2 — CPU | Complete | 500 SM83 opcode files; Blargg CPU/timing; 720 tests; typecheck; build |
 | 3 — Timer + Interrupt timing | Complete | 13 Mooneye timer ROMs; 742 tests; typecheck; build |
-| 4 — PPU | Not started | — |
+| 4 — PPU | Complete | dmg-acid2 framebuffer hash; 768 tests; 59.5 fps browser gate; typecheck; build |
 | 5 — Joypad | Not started | — |
 | 6 — MBC1 + MBC3 + persistence | Not started | — |
 | 7 — APU | Not started | — |
@@ -335,3 +335,163 @@ dist/assets/index-cSx6rOgJ.js   10.03 kB │ gzip: 3.79 kB
 
 All Milestone 3 implementation and required acceptance gates pass. No timer,
 interrupt-timing, CPU, or build failure is carried forward.
+
+## Milestone 4 - PPU + Graphics
+
+Completed on 2026-07-16.
+
+### Delivered
+
+- Pure TypeScript, dot-driven DMG PPU state machine with 456-dot scanlines,
+  154-line / 70,224-dot frames, Modes 0-3, LY/LYC, shared-line STAT blocking,
+  VBlank/STAT interrupts, LCD enable transitions, and CPU VRAM/OAM arbitration.
+- Scanline compositor for the DMG background, window, and objects, including
+  signed/unsigned tile addressing, SCX/SCY wrapping, the internal window line
+  counter, DMG palettes, flips, 8x16 objects, the first-ten-object limit, and
+  DMG X/OAM priority.
+- OAM DMA at one byte per M-cycle for 160 M-cycles, with raw source reads and
+  DMG CPU access restricted to HRAM for the complete transfer.
+- `GameBoy.runFrame()` integration and a browser rAF accumulator targeting the
+  DMG's 4,194,304 Hz / 70,224-dot cadence (approximately 59.7275 fps).
+- A preallocated 160x144 `ImageData` path, four-shade green palette, and integer
+  CSS scaling; no per-frame framebuffer or image allocation is performed.
+- Canonical MIT-licensed dmg-acid2 v1.0 ROM, DMG reference image, upstream
+  license, SHA-256 fixture verification, and deterministic framebuffer gate.
+- A dev-only browser smoke page that drives both real ROM-loading event paths;
+  verification confirmed it is absent from the production bundle.
+
+### Accuracy and fixture notes
+
+- The PPU advances per dot, but pixel composition is a scanline snapshot at the
+  Mode 3 to Mode 0 boundary rather than a FIFO. dmg-acid2 explicitly performs
+  its raster writes in Mode 2, so this is sufficient for its acceptance image;
+  passing it does not claim arbitrary mid-Mode-3 raster/FIFO accuracy.
+- Mode 3 includes SCX, window-start, and object-fetch penalties and remains in
+  the documented 172-289-dot range. More obscure FIFO fetch interactions and
+  the LY=153 dot-4 quirk remain outside this milestone's claimed coverage.
+- The recorded DMG boot hand-off values LCDC=`$91`, STAT=`$85`, and LY=`$00`
+  do not specify a hidden dot phase. The core preserves that visible snapshot
+  and deterministically normalizes to line-0 Mode 2 on the first emulated dot.
+- A DMG STAT write installs the transient all-enables value for exactly four
+  dots before committing the requested bits, including shared-line transitions
+  that occur within that M-cycle.
+- Mode 2 examines one OAM entry every two dots, so DMA affects only entries
+  scanned while it is active. Mode 3 snapshots tile/attribute data at each
+  scheduled object fetch and substitutes the DMA unit's current 16-bit word
+  during a conflict, matching the behavior described by Pan Docs within the
+  documented scanline-renderer scope.
+- A CPU instruction is still atomic at the public CPU boundary. PPU frames are
+  exactly 70,224 dots, while `runFrame()` can finish the instruction containing
+  the frame edge before returning.
+- The final Node acceptance run produced ten-frame output in 144 ms versus
+  approximately 167.4 ms of DMG time, and the browser sustained 59.5 fps. These
+  prove real-time throughput on this host, not the separate `<50% of one core`
+  utilization target; no portable utilization gate is claimed yet.
+- dmg-acid2 v1.0 is pinned to source revision
+  `dc2295408f881637ff69f784d8d93f3d2db30181`. Fixture and license hashes are
+  recorded in `tests/roms/README.md` and checked before the ROM suite runs.
+
+### dmg-acid2 acceptance
+
+The core reached the ROM's ten-frame breakpoint (`PC=$02D7`, `B=$00`) and its
+160x144 palette-index buffer matched SHA-256
+`f844ea760a6f1fe137f7f992c7ab1c72d34c7fcd3a807b4174a78eb04a32a458`.
+
+`npm.cmd exec vitest run tests/roms/dmg-acid2.test.ts -- --reporter=verbose`:
+
+```text
+ RUN  v4.1.10 C:/Users/saeja/OneDrive/Desktop/virtual Gameboy
+
+ ✓ tests/roms/dmg-acid2.test.ts > dmg-acid2 > matches the canonical DMG framebuffer at the ten-frame breakpoint 144ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  18:10:20
+   Duration  1.05s (transform 237ms, setup 0ms, import 320ms, tests 148ms, environment 0ms)
+```
+
+The committed canonical DMG reference below is byte-for-byte equivalent to the
+core output after converting its four grayscale values to palette indices:
+
+![Canonical dmg-acid2 DMG output](tests/roms/dmg-acid2/reference-dmg.png)
+
+### Browser smoke
+
+The local dev-only smoke page loaded the pinned ROM through the actual file
+input and drag/drop handlers, inspected the live canvas, and measured 60
+emulated frame-counter increments against browser time:
+
+```text
+Passed: file input, drag/drop, live 160x144 canvas, integer scaling, multi-shade output, and 59.5 measured fps.
+dmg-acid2-dropped.gb is running locally. Target cadence: 59.7 frames per second.
+Console warnings/errors: []
+Browser smoke harness absent from production bundle.
+```
+
+### Verification
+
+`npm.cmd run test`:
+
+```text
+> virtual-gameboy@0.1.0 test
+> vitest run
+
+
+ RUN  v4.1.10 C:/Users/saeja/OneDrive/Desktop/virtual Gameboy
+
+
+ Test Files  10 passed (10)
+      Tests  768 passed (768)
+   Start at  18:08:25
+   Duration  36.51s (transform 25.37s, setup 0ms, import 14.25s, tests 68.57s, environment 5ms)
+```
+
+`npm.cmd run test:roms`:
+
+```text
+> virtual-gameboy@0.1.0 test:roms
+> node scripts/verify-rom-fixtures.mjs && vitest run tests/roms
+
+Verified required fixtures: 2 Blargg MD5 hashes, 13 Mooneye timer ROMs, dmg-acid2 ROM/reference images with licenses, and 500 SingleStepTests files.
+
+ RUN  v4.1.10 C:/Users/saeja/OneDrive/Desktop/virtual Gameboy
+
+
+ Test Files  4 passed (4)
+      Tests  517 passed (517)
+   Start at  18:09:11
+   Duration  36.69s (transform 22.66s, setup 0ms, import 5.23s, tests 68.19s, environment 2ms)
+```
+
+`npm.cmd run typecheck`:
+
+```text
+> virtual-gameboy@0.1.0 typecheck
+> tsc --noEmit -p tsconfig.core.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.test.json
+```
+
+`npm.cmd run build`:
+
+```text
+> virtual-gameboy@0.1.0 build
+> npm run typecheck && vite build
+
+
+> virtual-gameboy@0.1.0 typecheck
+> tsc --noEmit -p tsconfig.core.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.test.json
+
+vite v8.1.5 building client environment for production...
+transforming...✓ 11 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                  0.51 kB │ gzip:  0.32 kB
+dist/assets/index-COi9nNrZ.css   2.49 kB │ gzip:  1.15 kB
+dist/assets/index-CGAoQs_3.js   38.74 kB │ gzip: 12.63 kB
+
+✓ built in 328ms
+```
+
+All required Milestone 4 implementation, canonical graphics acceptance,
+regression, browser, typecheck, and production-build gates pass. No acceptance
+failure is carried forward; the cross-device CPU-utilization target remains
+explicitly unclaimed.

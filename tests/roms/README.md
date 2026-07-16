@@ -73,6 +73,30 @@ tma_write_reloading.gb e48ff98d4f363b92e92bdabe86253fcf63f648964e3a61e73d52aedcb
 ```
 
 The harness recognizes Mooneye's documented `LD B,B` breakpoint and asserts the
-pass register fingerprint `B/C/D/E/H/L = 3/5/8/13/21/34`. Until the PPU exists,
-the harness alone initializes LY and SC to `$FF`, as allowed by Mooneye's runner
-contract; production MMU behavior is unchanged.
+pass register fingerprint `B/C/D/E/H/L = 3/5/8/13/21/34`. It initializes SC to
+`$FF`, as allowed when no external serial runner is attached; PPU/LY timing uses
+the production core.
+
+## dmg-acid2
+
+Milestone 4 commits the canonical MIT-licensed dmg-acid2 v1.0 ROM and DMG
+reference image under `tests/roms/dmg-acid2`. The upstream license is preserved
+in the same directory.
+
+- Upstream: <https://github.com/mattcurrie/dmg-acid2>
+- Release tag: `v1.0`, source revision `dc2295408f881637ff69f784d8d93f3d2db30181`
+- ROM release asset: <https://github.com/mattcurrie/dmg-acid2/releases/download/v1.0/dmg-acid2.gb>
+- Attribution: copyright 2020 Matt Currie.
+
+Pinned SHA-256 values:
+
+```text
+dmg-acid2.gb     464e14b7d42e7feea0b7ede42be7071dc88913f75b9ffa444299424b63d1dff1
+reference-dmg.png ca966d50895c7efef05838590d148c2cbfd7fba57dab986f25b35b4da71abb57
+LICENSE           2b5ed6f8abbded3913a08ebe8f4eedb340735efc3b024570244d6efa73418044
+```
+
+The ROM reaches its documented screenshot breakpoint at `PC=$02D7`, `B=$00`
+after ten frames. Converting the reference image's four grayscale values to core
+shade indices `0..3` yields the expected raw framebuffer SHA-256:
+`f844ea760a6f1fe137f7f992c7ab1c72d34c7fcd3a807b4174a78eb04a32a458`.

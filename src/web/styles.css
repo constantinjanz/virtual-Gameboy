@@ -27,7 +27,7 @@ input {
 }
 
 .shell {
-  width: min(100% - 2rem, 760px);
+  width: min(100% - 2rem, 880px);
   margin: 0 auto;
   padding: 4rem 0;
 }
@@ -124,6 +124,29 @@ h1 {
 
 .status[data-kind="warning"] {
   color: #ffd38a;
+}
+
+.screen-panel {
+  display: grid;
+  margin-top: 1.5rem;
+  padding: 1rem;
+  overflow: auto;
+  place-items: center;
+  border: 1px solid #303a2a;
+  border-radius: 1rem;
+  background: #080c08;
+}
+
+.screen-panel[hidden] {
+  display: none;
+}
+
+#screen {
+  display: block;
+  flex: none;
+  border: 1px solid #59684b;
+  background: #e0f8d0;
+  image-rendering: pixelated;
 }
 
 .details {

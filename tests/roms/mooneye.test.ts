@@ -35,11 +35,9 @@ describe("Mooneye timer acceptance ROMs", () => {
       onSerialByte: (value) => serialBytes.push(value),
     });
 
-    // HW-NOTE: Mooneye explicitly permits incomplete emulators to expose $FF
-    // for LY and SC so its harness skips display and serial synchronization.
-    // This is confined to the test setup until the PPU exists in Milestone 4.
+    // Mooneye permits $FF for SC when no external serial test runner is
+    // connected. PPU/LY timing remains production behavior in this harness.
     // Mooneye README, "Running the tests".
-    gameBoy.mmu.poke(0xff44, 0xff);
     gameBoy.mmu.poke(0xff02, 0xff);
     let timerVectorState: string | undefined;
 

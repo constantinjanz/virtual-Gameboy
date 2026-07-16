@@ -1,4 +1,5 @@
 import type { Cartridge } from "./types";
+import { Ppu, PPU_REGISTER } from "./ppu";
 import { Timer, TIMER_REGISTER } from "./timer";
 
 const ADDRESS_SPACE_SIZE = 0x10000;
@@ -21,16 +22,17 @@ const HRAM_END = 0xfffe;
 const SB_ADDRESS = 0xff01;
 const SC_ADDRESS = 0xff02;
 const IF_ADDRESS = 0xff0f;
+const DMA_ADDRESS = 0xff46;
 const SERIAL_TRANSFER_MASK = 0x81;
 const SERIAL_TRANSFER_M_CYCLES = 1024;
 const SERIAL_INTERRUPT_MASK = 0x08;
 const TIMER_INTERRUPT_MASK = 0x04;
+const STAT_INTERRUPT_MASK = 0x02;
+const VBLANK_INTERRUPT_MASK = 0x01;
 const INTERRUPT_MASK = 0x1f;
 const UNUSED_INTERRUPT_BITS = 0xe0;
 
-const VRAM_SIZE = VRAM_END - VRAM_START + 1;
 const WRAM_SIZE = WRAM_END - WRAM_START + 1;
-const OAM_SIZE = OAM_END - OAM_START + 1;
 const IO_SIZE = IO_END - IO_START + 1;
 const HRAM_SIZE = HRAM_END - HRAM_START + 1;
 
@@ -44,10 +46,10 @@ export interface MmuOptions {
  * accesses use peek/poke so they do not invent CPU bus cycles.
  */
 export class Mmu {
+  public readonly ppu: Ppu;
+
   readonly #cartridge: Cartridge;
-  readonly #vram = new Uint8Array(VRAM_SIZE);
   readonly #wram = new Uint8Array(WRAM_SIZE);
-  readonly #oam = new Uint8Array(OAM_SIZE);
   readonly #io = new Uint8Array(IO_SIZE);
   readonly #hram = new Uint8Array(HRAM_SIZE);
   readonly #onSerialByte: ((value: number) => void) | undefined;
@@ -55,10 +57,17 @@ export class Mmu {
   #interruptEnable = 0;
   #mCycles = 0;
   #serialTransferMCyclesRemaining: number | null = null;
+  #oamDmaIndex: number | null = null;
+  #oamDmaSourceBase = 0;
+  #dmaRegister = 0xff;
 
   public constructor(cartridge: Cartridge, options: MmuOptions = {}) {
     this.#cartridge = cartridge;
     this.#onSerialByte = options.onSerialByte;
+    this.ppu = new Ppu({
+      requestVBlankInterrupt: () => this.requestInterrupt(VBLANK_INTERRUPT_MASK),
+      requestStatInterrupt: () => this.requestInterrupt(STAT_INTERRUPT_MASK),
+    });
     this.#timer = new Timer({
       // HW-NOTE: Pan Docs reports DIV=$AB at DMG boot-ROM hand-off but the
       // lower counter byte is not directly readable. $CC is selected
@@ -66,10 +75,7 @@ export class Mmu {
       // timing is repeatable; its phase remains an explicit model assumption.
       // Pan Docs, "Power-Up Sequence - Hardware registers".
       dividerCounter: 0xabcc,
-      requestInterrupt: () => {
-        this.#io[IF_ADDRESS - IO_START] =
-          (readArray(this.#io, IF_ADDRESS - IO_START) | TIMER_INTERRUPT_MASK) & INTERRUPT_MASK;
-      },
+      requestInterrupt: () => this.requestInterrupt(TIMER_INTERRUPT_MASK),
     });
 
     // HW-NOTE: WRAM and HRAM contain nondeterministic power-up data on real
@@ -84,28 +90,36 @@ export class Mmu {
     return this.#mCycles;
   }
 
+  public get oamDmaActive(): boolean {
+    return this.#oamDmaIndex !== null;
+  }
+
   public read(address: number): number {
     assertAddress(address);
-    this.tick();
-    return this.readMapped(address);
+    const blockedByDma = this.isCpuBusBlockedByDma(address);
+    this.advanceMachineCycle();
+    return blockedByDma ? 0xff : this.readMapped(address, true);
   }
 
   public write(address: number, value: number): void {
     assertAddress(address);
     assertByte(value);
-    this.tick();
-    this.writeMapped(address, value);
+    const blockedByDma = this.isCpuBusBlockedByDma(address);
+    this.advanceMachineCycle();
+    if (!blockedByDma) {
+      this.writeMapped(address, value, true);
+    }
   }
 
   public peek(address: number): number {
     assertAddress(address);
-    return this.readMapped(address);
+    return this.readMapped(address, false);
   }
 
   public poke(address: number, value: number): void {
     assertAddress(address);
     assertByte(value);
-    this.writeMapped(address, value);
+    this.writeMapped(address, value, false);
   }
 
   public tick(mCycles = 1): void {
@@ -113,13 +127,12 @@ export class Mmu {
       throw new RangeError(`M-cycle count must be a positive safe integer; received ${String(mCycles)}.`);
     }
 
-    const next = this.#mCycles + mCycles;
-    if (!Number.isSafeInteger(next)) {
+    if (this.#mCycles > Number.MAX_SAFE_INTEGER - mCycles) {
       throw new RangeError("M-cycle counter exceeded the largest safe integer.");
     }
-    this.#mCycles = next;
-    this.#timer.tickMCycles(mCycles);
-    this.advanceSerialTransfer(mCycles);
+    for (let cycle = 0; cycle < mCycles; cycle += 1) {
+      this.advanceMachineCycle();
+    }
   }
 
   public enterStop(): void {
@@ -164,17 +177,7 @@ export class Mmu {
       [0x24, 0x77], // NR50
       [0x25, 0xf3], // NR51
       [0x26, 0xf1], // NR52
-      [0x40, 0x91], // LCDC
-      [0x41, 0x85], // STAT
-      [0x42, 0x00], // SCY
-      [0x43, 0x00], // SCX
-      [0x44, 0x00], // LY
-      [0x45, 0x00], // LYC
-      [0x46, 0xff], // DMA
-      [0x47, 0xfc], // BGP
-      // OBP0/OBP1 are uninitialized on hardware and deliberately remain $00.
-      [0x4a, 0x00], // WY
-      [0x4b, 0x00], // WX
+      // FF40-FF45 and FF47-FF4B are owned by the PPU. FF46 is the DMA unit.
     ];
 
     for (const [offset, value] of defaults) {
@@ -182,12 +185,12 @@ export class Mmu {
     }
   }
 
-  private readMapped(address: number): number {
+  private readMapped(address: number, cpuAccess: boolean): number {
     if (address < VRAM_START) {
       return this.#cartridge.read(address);
     }
     if (address <= VRAM_END) {
-      return readArray(this.#vram, address - VRAM_START);
+      return this.ppu.readVram(address, cpuAccess);
     }
     if (address >= EXTERNAL_RAM_START && address <= EXTERNAL_RAM_END) {
       return this.#cartridge.read(address);
@@ -201,18 +204,23 @@ export class Mmu {
       return readArray(this.#wram, address - ECHO_RAM_START);
     }
     if (address >= OAM_START && address <= OAM_END) {
-      return readArray(this.#oam, address - OAM_START);
+      return this.ppu.readOam(address, cpuAccess);
     }
     if (address >= UNUSABLE_START && address <= UNUSABLE_END) {
       // HW-NOTE: Real DMG behavior outside OAM blocking can vary and may cause
-      // OAM corruption. Milestone 2 has no PPU bus arbitration, so this range
-      // deterministically reads $FF and ignores writes as required here. Pan
-      // Docs, "Memory Map: FEA0-FEFF range".
+      // OAM corruption. This unusable range deterministically reads $FF and
+      // ignores writes; Pan Docs, "Memory Map: FEA0-FEFF range".
       return 0xff;
     }
     if (address >= IO_START && address <= IO_END) {
       if (address >= TIMER_REGISTER.DIV && address <= TIMER_REGISTER.TAC) {
         return this.#timer.read(address);
+      }
+      if (isPpuRegister(address)) {
+        return this.ppu.readRegister(address);
+      }
+      if (address === DMA_ADDRESS) {
+        return this.#dmaRegister;
       }
       if (address === IF_ADDRESS) {
         return UNUSED_INTERRUPT_BITS | (readArray(this.#io, address - IO_START) & INTERRUPT_MASK);
@@ -233,13 +241,13 @@ export class Mmu {
     return this.#interruptEnable;
   }
 
-  private writeMapped(address: number, value: number): void {
+  private writeMapped(address: number, value: number, cpuAccess: boolean): void {
     if (address < VRAM_START) {
       this.#cartridge.write(address, value);
       return;
     }
     if (address <= VRAM_END) {
-      this.#vram[address - VRAM_START] = value;
+      this.ppu.writeVram(address, value, cpuAccess);
       return;
     }
     if (address >= EXTERNAL_RAM_START && address <= EXTERNAL_RAM_END) {
@@ -255,7 +263,7 @@ export class Mmu {
       return;
     }
     if (address >= OAM_START && address <= OAM_END) {
-      this.#oam[address - OAM_START] = value;
+      this.ppu.writeOam(address, value, cpuAccess);
       return;
     }
     if (address >= UNUSABLE_START && address <= UNUSABLE_END) {
@@ -264,6 +272,14 @@ export class Mmu {
     if (address >= IO_START && address <= IO_END) {
       if (address >= TIMER_REGISTER.DIV && address <= TIMER_REGISTER.TAC) {
         this.#timer.write(address, value);
+        return;
+      }
+      if (isPpuRegister(address)) {
+        this.ppu.writeRegister(address, value);
+        return;
+      }
+      if (address === DMA_ADDRESS) {
+        this.startOamDma(value);
         return;
       }
       if (address === IF_ADDRESS) {
@@ -313,6 +329,58 @@ export class Mmu {
     this.#io[IF_ADDRESS - IO_START] =
       (readArray(this.#io, IF_ADDRESS - IO_START) | SERIAL_INTERRUPT_MASK) & INTERRUPT_MASK;
   }
+
+  private advanceMachineCycle(): void {
+    if (this.#mCycles === Number.MAX_SAFE_INTEGER) {
+      throw new RangeError("M-cycle counter exceeded the largest safe integer.");
+    }
+    this.#mCycles += 1;
+    this.#timer.tickMCycles();
+    this.ppu.tickMachineCycle();
+    if (this.#serialTransferMCyclesRemaining !== null) {
+      this.advanceSerialTransfer(1);
+    }
+    if (this.#oamDmaIndex !== null) {
+      this.advanceOamDma();
+    }
+  }
+
+  private startOamDma(value: number): void {
+    this.#dmaRegister = value;
+    this.#oamDmaSourceBase = value << 8;
+    this.#oamDmaIndex = 0;
+    this.ppu.setOamDmaState(0);
+  }
+
+  private advanceOamDma(): void {
+    const index = this.#oamDmaIndex;
+    if (index === null) {
+      return;
+    }
+
+    const sourceAddress = (this.#oamDmaSourceBase + index) & 0xffff;
+    this.ppu.writeOamDmaByte(index, this.readMapped(sourceAddress, false));
+    const nextIndex = index + 1;
+    if (nextIndex === 160) {
+      this.#oamDmaIndex = null;
+      this.ppu.setOamDmaState(null);
+    } else {
+      this.#oamDmaIndex = nextIndex;
+      this.ppu.setOamDmaState(nextIndex);
+    }
+  }
+
+  private isCpuBusBlockedByDma(address: number): boolean {
+    // HW-NOTE: On DMG, only HRAM $FF80-$FFFE remains accessible to the CPU
+    // during OAM DMA. The state is sampled before the M-cycle advances so the
+    // 160th transfer cycle remains blocked. Pan Docs, "OAM DMA Transfer".
+    return this.#oamDmaIndex !== null && (address < HRAM_START || address > HRAM_END);
+  }
+
+  private requestInterrupt(mask: number): void {
+    this.#io[IF_ADDRESS - IO_START] =
+      (readArray(this.#io, IF_ADDRESS - IO_START) | mask) & INTERRUPT_MASK;
+  }
 }
 
 // Both spellings are exported so call sites can use the architecture acronym
@@ -347,5 +415,12 @@ function isMappedDmgIoAddress(address: number): boolean {
     (address >= 0xff10 && address <= 0xff26) ||
     (address >= 0xff30 && address <= 0xff4b) ||
     address === 0xff50
+  );
+}
+
+function isPpuRegister(address: number): boolean {
+  return (
+    (address >= PPU_REGISTER.LCDC && address <= PPU_REGISTER.LYC) ||
+    (address >= PPU_REGISTER.BGP && address <= PPU_REGISTER.WX)
   );
 }

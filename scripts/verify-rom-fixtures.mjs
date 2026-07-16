@@ -82,6 +82,21 @@ const fixtures = [
     algorithm: "sha256",
     hash: "e48ff98d4f363b92e92bdabe86253fcf63f648964e3a61e73d52aedcba3e5ab2",
   },
+  {
+    path: "tests/roms/dmg-acid2/dmg-acid2.gb",
+    algorithm: "sha256",
+    hash: "464e14b7d42e7feea0b7ede42be7071dc88913f75b9ffa444299424b63d1dff1",
+  },
+  {
+    path: "tests/roms/dmg-acid2/reference-dmg.png",
+    algorithm: "sha256",
+    hash: "ca966d50895c7efef05838590d148c2cbfd7fba57dab986f25b35b4da71abb57",
+  },
+  {
+    path: "tests/roms/dmg-acid2/LICENSE",
+    algorithm: "sha256",
+    hash: "2b5ed6f8abbded3913a08ebe8f4eedb340735efc3b024570244d6efa73418044",
+  },
 ];
 
 for (const fixture of fixtures) {
@@ -106,5 +121,5 @@ if (sm83FileCount !== 500) {
 }
 
 console.log(
-  "Verified required fixtures: 2 Blargg MD5 hashes, 13 Mooneye ROM SHA-256 hashes, the Mooneye license, and 500 SingleStepTests files.",
+  "Verified required fixtures: 2 Blargg MD5 hashes, 13 Mooneye timer ROMs, dmg-acid2 ROM/reference images with licenses, and 500 SingleStepTests files.",
 );

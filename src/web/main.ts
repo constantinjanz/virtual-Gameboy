@@ -3,6 +3,8 @@ import {
   createCartridge,
   parseCartridgeHeader,
 } from "../core/cartridge";
+import { GameBoy } from "../core/gameboy";
+import { DOTS_PER_FRAME, PPU_HEIGHT, PPU_WIDTH } from "../core/ppu";
 import type {
   CartridgeHeader,
   CartridgeSizeDescriptor,
@@ -13,7 +15,21 @@ type StatusKind = "neutral" | "success" | "warning" | "error";
 
 const HEADER_MINIMUM_BYTES = 0x150;
 const MAXIMUM_ROM_BYTES = 8 * 1024 * 1024;
+const DMG_CLOCK_HZ = 4_194_304;
+const FRAME_DURATION_MS = 1000 / (DMG_CLOCK_HZ / DOTS_PER_FRAME);
+const MAXIMUM_CATCH_UP_FRAMES = 4;
+const CLASSIC_DMG_PALETTE = [
+  [224, 248, 208],
+  [136, 192, 112],
+  [52, 104, 86],
+  [8, 24, 32],
+] as const;
+
 let latestInspectionId = 0;
+let activeGameBoy: GameBoy | null = null;
+let animationFrameId: number | null = null;
+let previousAnimationTimestamp: number | null = null;
+let accumulatedFrameTimeMs = 0;
 
 const app = document.querySelector<HTMLElement>("#app");
 if (app === null) {
@@ -22,11 +38,11 @@ if (app === null) {
 
 app.innerHTML = `
   <section class="shell">
-    <p class="eyebrow">Milestone 2 · CPU core</p>
+    <p class="eyebrow">Milestone 4 - PPU and graphics</p>
     <h1>Virtual Game Boy</h1>
     <p class="intro">
-      Drop a Game Boy ROM to inspect its cartridge header locally. The file never
-      leaves this browser.
+      Drop a Game Boy ROM to run it entirely in this browser. The file never
+      leaves your device.
     </p>
     <div class="drop-zone" id="drop-zone" data-active="false">
       <div>
@@ -37,6 +53,15 @@ app.innerHTML = `
         </label>
       </div>
     </div>
+    <section class="screen-panel" id="screen-panel" hidden>
+      <canvas
+        id="screen"
+        width="160"
+        height="144"
+        role="img"
+        aria-label="Game Boy display"
+      ></canvas>
+    </section>
     <p class="status" id="status" data-kind="neutral" role="status" aria-live="polite">
       Waiting for a ROM.
     </p>
@@ -48,6 +73,11 @@ const dropZone = requireElement<HTMLElement>("#drop-zone");
 const romInput = requireElement<HTMLInputElement>("#rom-input");
 const status = requireElement<HTMLElement>("#status");
 const details = requireElement<HTMLElement>("#details");
+const screenPanel = requireElement<HTMLElement>("#screen-panel");
+const screen = requireElement<HTMLCanvasElement>("#screen");
+const screenContext = requireCanvasContext(screen);
+screenContext.imageSmoothingEnabled = false;
+const screenImage = screenContext.createImageData(PPU_WIDTH, PPU_HEIGHT);
 
 function requireElement<ElementType extends Element>(selector: string): ElementType {
   const element = document.querySelector<ElementType>(selector);
@@ -55,6 +85,14 @@ function requireElement<ElementType extends Element>(selector: string): ElementT
     throw new Error(`Required element ${selector} was not found.`);
   }
   return element;
+}
+
+function requireCanvasContext(canvas: HTMLCanvasElement): CanvasRenderingContext2D {
+  const context = canvas.getContext("2d", { alpha: false });
+  if (context === null) {
+    throw new Error("The browser did not provide a 2D canvas context.");
+  }
+  return context;
 }
 
 function hexadecimal(value: number, width = 2): string {
@@ -81,7 +119,7 @@ function formatSize(descriptor: CartridgeSizeDescriptor): string {
     return `${descriptor.name} (${code}${provenance})`;
   }
   const bankLabel = descriptor.banks === 1 ? "bank" : "banks";
-  return `${descriptor.name} · ${descriptor.banks.toString()} ${bankLabel} (${code}${provenance})`;
+  return `${descriptor.name} - ${descriptor.banks.toString()} ${bankLabel} (${code}${provenance})`;
 }
 
 function setStatus(message: string, kind: StatusKind): void {
@@ -116,22 +154,23 @@ function renderHeader(fileName: string, header: CartridgeHeader): void {
   appendDetail(
     list,
     "Header checksum",
-    `${hexadecimal(header.headerChecksum.stored)} stored · ${hexadecimal(header.headerChecksum.computed)} computed · ${header.headerChecksum.valid ? "valid" : "invalid"}`,
+    `${hexadecimal(header.headerChecksum.stored)} stored - ${hexadecimal(header.headerChecksum.computed)} computed - ${header.headerChecksum.valid ? "valid" : "invalid"}`,
   );
 
   details.replaceChildren(heading, list);
   details.hidden = false;
 }
 
-function cartridgeStatus(rom: Uint8Array, header: CartridgeHeader): void {
+function loadCartridge(fileName: string, rom: Uint8Array, header: CartridgeHeader): void {
   if (!header.headerChecksum.valid) {
     setStatus("Header inspected, but its checksum is invalid. Cartridge creation was refused.", "error");
     return;
   }
 
   try {
-    createCartridge(rom);
-    setStatus(`Header checksum passed. The ${header.cartridgeType.name} mapping is ready.`, "success");
+    const cartridge = createCartridge(rom);
+    startEmulator(new GameBoy(cartridge));
+    setStatus(`${fileName} is running locally. Target cadence: 59.7 frames per second.`, "success");
   } catch (error: unknown) {
     if (error instanceof CartridgeError && error.code === "UNSUPPORTED_CARTRIDGE_TYPE") {
       setStatus(`Header checksum passed. ${header.cartridgeType.name} is not implemented yet.`, "warning");
@@ -144,6 +183,7 @@ function cartridgeStatus(rom: Uint8Array, header: CartridgeHeader): void {
 
 async function inspectFile(file: File): Promise<void> {
   const inspectionId = ++latestInspectionId;
+  stopEmulator();
   details.hidden = true;
   details.replaceChildren();
 
@@ -160,14 +200,11 @@ async function inspectFile(file: File): Promise<void> {
     return;
   }
   if (file.size > MAXIMUM_ROM_BYTES) {
-    setStatus(
-      `${file.name} is larger than the documented 8 MiB Game Boy ROM limit.`,
-      "error",
-    );
+    setStatus(`${file.name} is larger than the documented 8 MiB Game Boy ROM limit.`, "error");
     return;
   }
 
-  setStatus(`Reading ${file.name}…`, "neutral");
+  setStatus(`Reading ${file.name}...`, "neutral");
   try {
     const rom = new Uint8Array(await file.arrayBuffer());
     if (inspectionId !== latestInspectionId) {
@@ -175,7 +212,7 @@ async function inspectFile(file: File): Promise<void> {
     }
     const header = parseCartridgeHeader(rom);
     renderHeader(file.name, header);
-    cartridgeStatus(rom, header);
+    loadCartridge(file.name, rom, header);
   } catch (error: unknown) {
     if (inspectionId !== latestInspectionId) {
       return;
@@ -183,6 +220,91 @@ async function inspectFile(file: File): Promise<void> {
     const message = error instanceof Error ? error.message : "Unknown file error.";
     setStatus(`Could not inspect ${file.name}: ${message}`, "error");
   }
+}
+
+function startEmulator(gameBoy: GameBoy): void {
+  stopEmulator();
+  activeGameBoy = gameBoy;
+  previousAnimationTimestamp = null;
+  accumulatedFrameTimeMs = FRAME_DURATION_MS;
+  screenPanel.hidden = false;
+  updateCanvasScale();
+  screen.dataset.frameCounter = gameBoy.ppu.frameCounter.toString();
+  renderFramebuffer(gameBoy.ppu.framebuffer);
+  animationFrameId = requestAnimationFrame(animate);
+}
+
+function stopEmulator(): void {
+  activeGameBoy = null;
+  previousAnimationTimestamp = null;
+  accumulatedFrameTimeMs = 0;
+  if (animationFrameId !== null) {
+    cancelAnimationFrame(animationFrameId);
+    animationFrameId = null;
+  }
+  screenPanel.hidden = true;
+}
+
+function animate(timestamp: number): void {
+  animationFrameId = null;
+  const gameBoy = activeGameBoy;
+  if (gameBoy === null) {
+    return;
+  }
+
+  if (previousAnimationTimestamp !== null) {
+    accumulatedFrameTimeMs += Math.min(timestamp - previousAnimationTimestamp, 100);
+  }
+  previousAnimationTimestamp = timestamp;
+
+  let framesRun = 0;
+  try {
+    while (accumulatedFrameTimeMs >= FRAME_DURATION_MS && framesRun < MAXIMUM_CATCH_UP_FRAMES) {
+      const frameBefore = gameBoy.ppu.frameCounter;
+      gameBoy.runFrame();
+      if (gameBoy.ppu.frameCounter === frameBefore) {
+        setStatus("Emulation entered STOP and is waiting for input support in Milestone 5.", "warning");
+        return;
+      }
+      accumulatedFrameTimeMs -= FRAME_DURATION_MS;
+      framesRun += 1;
+    }
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Unknown emulation error.";
+    setStatus(`Emulation stopped: ${message}`, "error");
+    activeGameBoy = null;
+    return;
+  }
+
+  if (framesRun > 0) {
+    screen.dataset.frameCounter = gameBoy.ppu.frameCounter.toString();
+    renderFramebuffer(gameBoy.ppu.framebuffer);
+  }
+  animationFrameId = requestAnimationFrame(animate);
+}
+
+function renderFramebuffer(framebuffer: Uint8Array): void {
+  const rgba = screenImage.data;
+  for (let pixel = 0; pixel < framebuffer.length; pixel += 1) {
+    const shade = framebuffer[pixel];
+    const color = shade === undefined ? undefined : CLASSIC_DMG_PALETTE[shade];
+    if (color === undefined) {
+      throw new RangeError(`Framebuffer shade at pixel ${pixel.toString()} is invalid.`);
+    }
+    const output = pixel * 4;
+    rgba[output] = color[0];
+    rgba[output + 1] = color[1];
+    rgba[output + 2] = color[2];
+    rgba[output + 3] = 0xff;
+  }
+  screenContext.putImageData(screenImage, 0, 0);
+}
+
+function updateCanvasScale(): void {
+  const horizontalScale = Math.floor((window.innerWidth - 32) / PPU_WIDTH);
+  const scale = Math.max(1, Math.min(4, horizontalScale));
+  screen.style.width = `${String(PPU_WIDTH * scale)}px`;
+  screen.style.height = `${String(PPU_HEIGHT * scale)}px`;
 }
 
 romInput.addEventListener("change", () => {
@@ -220,3 +342,5 @@ dropZone.addEventListener("drop", (event: DragEvent) => {
     void inspectFile(file);
   }
 });
+
+window.addEventListener("resize", updateCanvasScale);

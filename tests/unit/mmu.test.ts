@@ -333,6 +333,94 @@ describe("Mmu timer integration", () => {
   });
 });
 
+describe("Mmu PPU bus arbitration", () => {
+  it("blocks CPU VRAM in Mode 3 and OAM in Modes 2 and 3 while peek/poke remain raw", () => {
+    const mmu = makeMmu();
+    mmu.poke(0x8000, 0x12);
+    mmu.poke(0xfe00, 0x34);
+
+    expect(mmu.read(0xfe00)).toBe(0xff);
+    expect(mmu.peek(0xfe00)).toBe(0x34);
+    mmu.tick(19);
+    expect(mmu.ppu.mode).toBe(3);
+    expect(mmu.read(0x8000)).toBe(0xff);
+    expect(mmu.read(0xfe00)).toBe(0xff);
+    mmu.write(0x8000, 0x56);
+    mmu.write(0xfe00, 0x78);
+    expect(mmu.peek(0x8000)).toBe(0x12);
+    expect(mmu.peek(0xfe00)).toBe(0x34);
+
+    mmu.tick(39);
+    expect(mmu.ppu.mode).toBe(0);
+    expect(mmu.read(0x8000)).toBe(0x12);
+    expect(mmu.read(0xfe00)).toBe(0x34);
+  });
+
+  it("restores CPU VRAM and OAM access immediately when LCD is disabled", () => {
+    const mmu = makeMmu();
+    mmu.tick(20);
+    expect(mmu.ppu.mode).toBe(3);
+
+    mmu.poke(0xff40, 0x11);
+    mmu.write(0x8000, 0x12);
+    mmu.write(0xfe00, 0x34);
+
+    expect(mmu.read(0x8000)).toBe(0x12);
+    expect(mmu.read(0xfe00)).toBe(0x34);
+  });
+});
+
+describe("Mmu OAM DMA", () => {
+  it("copies one byte per M-cycle and completes exactly on cycle 160", () => {
+    const mmu = makeMmu();
+    for (let index = 0; index < 160; index += 1) {
+      mmu.poke(0xc000 + index, index + 1);
+    }
+
+    mmu.poke(0xff46, 0xc0);
+    expect(mmu.oamDmaActive).toBe(true);
+    expect(mmu.peek(0xfe00)).toBe(0x00);
+    mmu.tick(159);
+    expect(mmu.peek(0xfe00)).toBe(0x01);
+    expect(mmu.peek(0xfe9e)).toBe(0x9f);
+    expect(mmu.peek(0xfe9f)).toBe(0x00);
+    expect(mmu.oamDmaActive).toBe(true);
+
+    mmu.tick();
+
+    expect(mmu.peek(0xfe9f)).toBe(0xa0);
+    expect(mmu.oamDmaActive).toBe(false);
+    expect([mmu.ppu.ly, mmu.ppu.lineDot]).toEqual([1, 184]);
+  });
+
+  it("allows only HRAM and keeps the final DMA M-cycle blocked", () => {
+    const mmu = makeMmu();
+    mmu.poke(0xc000, 0x5a);
+    mmu.poke(0xff80, 0x7b);
+    mmu.poke(0xff46, 0xc0);
+
+    expect(mmu.read(0xff80)).toBe(0x7b);
+    mmu.write(0xff80, 0x8c);
+    mmu.write(0xc000, 0xaa);
+    expect(mmu.peek(0xff80)).toBe(0x8c);
+    expect(mmu.peek(0xc000)).toBe(0x5a);
+    mmu.tick(156);
+    expect(mmu.oamDmaActive).toBe(true);
+
+    expect(mmu.read(0xc000)).toBe(0xff);
+    expect(mmu.oamDmaActive).toBe(false);
+    expect(mmu.read(0xc000)).toBe(0x5a);
+  });
+
+  it("stores the source page in FF46", () => {
+    const mmu = makeMmu();
+
+    mmu.poke(0xff46, 0x12);
+
+    expect(mmu.peek(0xff46)).toBe(0x12);
+  });
+});
+
 describe("Mmu serial transfer", () => {
   it("completes an internal-clock transfer after 1024 M-cycles and requests the interrupt", () => {
     const mmu = makeMmu();

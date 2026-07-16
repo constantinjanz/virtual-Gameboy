@@ -43,4 +43,24 @@ describe("GameBoy", () => {
     }
     expect(gameBoy.mmu.peek(0xff04)).toBe(0x01);
   });
+
+  it("runs an exact 70224-dot PPU frame for one-M-cycle instructions", () => {
+    const gameBoy = GameBoy.fromRom(makeRom());
+
+    const framebuffer = gameBoy.runFrame();
+
+    expect(framebuffer).toBe(gameBoy.ppu.framebuffer);
+    expect(framebuffer).toHaveLength(160 * 144);
+    expect(gameBoy.ppu.frameCounter).toBe(1);
+    expect(gameBoy.mmu.mCycles).toBe(70_224 / 4);
+  });
+
+  it("returns from runFrame without advancing clocks while stopped", () => {
+    const gameBoy = GameBoy.fromRom(makeRom([0x10, 0x00]));
+    gameBoy.stepInstruction();
+    const frame = gameBoy.ppu.frameCounter;
+
+    expect(gameBoy.runFrame()).toBe(gameBoy.ppu.framebuffer);
+    expect(gameBoy.ppu.frameCounter).toBe(frame);
+  });
 });
