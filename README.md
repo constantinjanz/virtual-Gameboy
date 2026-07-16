@@ -4,6 +4,22 @@ A from-scratch Nintendo Game Boy DMG emulator written in strict TypeScript. It
 runs entirely in the browser: choose or drop a `.gb` file, and the ROM stays on
 your device. There is no backend, analytics, or runtime emulator dependency.
 
+**[▶ Try it live](https://virtual-gameboy.vercel.app)** · No install required.
+Bring your own legally obtained `.gb` ROM.
+
+<!--
+  Screenshot placeholder. Capture the app shell (no commercial ROM loaded) and
+  save it to docs/screenshot.png, then uncomment the block below.
+
+  <p align="center">
+    <img src="docs/screenshot.png" alt="Virtual Game Boy running in a browser" width="640">
+  </p>
+-->
+
+It passes the SM83 single-step suite, Blargg's CPU/timing/sound ROMs, the
+Mooneye timer and MBC1 suites, and renders dmg-acid2 to the canonical
+reference hash. Every claim is reproducible — see [Verification](#verification).
+
 This is an accuracy-tested DMG emulator, not a universal Game Boy implementation.
 See [Compatibility and known limits](#compatibility-and-known-limits) before
 assuming a particular cartridge will work.
@@ -29,6 +45,8 @@ Node.js `^20.19.0` or `>=22.12.0` and npm are required by the pinned Vite 8
 toolchain. No commercial ROM is included.
 
 ```sh
+git clone https://github.com/constantinjanz/virtual-gameboy.git
+cd virtual-gameboy
 npm ci
 npm run dev
 ```
@@ -124,22 +142,35 @@ uses randomness.
 The repository's automated gates are:
 
 ```sh
-npm run test
-npm run test:roms
+npm run test       # unit tests; no fixtures required
 npm run typecheck
-npm run build
+npm run build      # does not require the submodule or any ROM fixture
+npm run test:roms  # requires the fixtures below
 ```
 
-| Suite | Coverage at the Milestone 8 checkpoint |
-| --- | --- |
-| SingleStepTests/sm83 | 500 opcode fixture files / 500,000 vectors |
-| Blargg CPU | `cpu_instrs` and `instr_timing` pass |
-| Mooneye timer | 13 acceptance ROMs pass |
-| Mooneye MBC1 | All 13 `emulator-only/mbc1` ROMs pass |
-| dmg-acid2 | Framebuffer matches the canonical DMG reference hash |
-| Blargg sound | All 12 individual `dmg_sound` groups and aggregate pass |
-| Manual browser game | User-supplied MBC1 game loaded, played, and produced audible sound at 1x |
-| Type/build | Strict core/web/test configs and production build pass |
+`npm run test:roms` is the only gate that needs external fixtures. It verifies
+every fixture hash before running, so fetch them first:
+
+```sh
+git submodule update --init tests/fixtures/sm83
+git clone https://github.com/retrio/gb-test-roms.git tests/roms/vendor/gb-test-roms
+git -C tests/roms/vendor/gb-test-roms checkout c240dd7d700e5c0b00a7bbba52b53e4ee67b5f15
+```
+
+Accuracy results at the Milestone 8 checkpoint:
+
+| Suite | What it covers | Result |
+| --- | --- | --- |
+| SingleStepTests/sm83 | Every defined base and CB opcode: registers, flags, memory, M-cycle bus order | 500 / 500 fixture files (500,000 vectors) |
+| Blargg `cpu_instrs` | End-to-end CPU instruction behavior | Pass |
+| Blargg `instr_timing` | Instruction cycle timing | Pass |
+| Blargg `dmg_sound` | APU registers, length, trigger, sweep, wave | 12 / 12 groups + aggregate |
+| Mooneye timer | DIV/TIMA edge circuit and reload quirks | 13 / 13 acceptance ROMs |
+| Mooneye MBC1 | ROM/RAM banking, mode register, multicart | 13 / 13 `emulator-only/mbc1` ROMs |
+| dmg-acid2 | PPU background, window, sprites, priority | Framebuffer matches canonical DMG reference hash |
+| Unit tests | Core and web modules | 897 / 897 |
+| Manual browser game | User-supplied MBC1 game | Loaded, played, audible sound at 1x |
+| Type / build | Strict core/web/test configs and production build | Pass |
 
 Exact commands, unedited output, fixture revisions/hashes, honest failed or
 pending manual checks, and hardware notes are recorded in [PROGRESS.md](PROGRESS.md).
@@ -148,10 +179,29 @@ Open-source ROM fixtures and their licenses are documented in
 
 ## ROMs, privacy, and trademarks
 
-No commercial ROMs are provided or downloaded by this project. Use only ROM
-images you are legally entitled to use. ROM bytes are processed locally and are
-not uploaded; battery RAM remains in this browser's IndexedDB. Clearing site
-data removes those saves.
+**No game ROMs are included with, or downloaded by, this project.** Bring your
+own legally obtained `.gb` ROM image — for example a dump of a cartridge you
+own, or freely licensed homebrew. Do not ask for, and do not open issues
+requesting, copyrighted ROM images.
+
+Your ROM never leaves your device. There is no backend and no analytics: ROM
+bytes are read locally in the browser, and battery RAM stays in this browser's
+IndexedDB. Clearing site data removes those saves.
+
+The only ROMs in this repository are freely distributable test ROMs, kept for
+reproducible accuracy verification and credited with their licenses:
+
+- **dmg-acid2** by Matt Currie — committed under `tests/roms/dmg-acid2/` with its
+  `LICENSE`.
+- **Mooneye Test Suite** by Joonas Javanainen — committed under
+  `tests/roms/mooneye/` with its `LICENSE`.
+- **Blargg's test ROMs** by Shay Green — *not* committed. They are fetched into
+  an ignored vendor directory and pinned by hash, because the commonly mirrored
+  bundle carries no explicit repository-wide license grant.
+- **SingleStepTests/sm83** (MIT) — referenced as a Git submodule, not vendored.
+
+Full provenance, revisions, and hashes are in
+[tests/roms/README.md](tests/roms/README.md).
 
 Game Boy and Nintendo are trademarks of Nintendo. This independent project is
 not affiliated with or endorsed by Nintendo.
