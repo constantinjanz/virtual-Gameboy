@@ -25,6 +25,7 @@ import {
 import type { EmulationSpeed } from "./emulation-state";
 import { attachKeyboardInput } from "./input";
 import type { KeyboardInput } from "./input";
+import { attachPointerInput } from "./pointer-input";
 import { registerOfflineWorker } from "./pwa";
 import { BatteryPersistence } from "./save-persistence";
 import { IndexedDbBatterySaveStore } from "./saves";
@@ -37,6 +38,7 @@ const MAXIMUM_ROM_BYTES = 8 * 1024 * 1024;
 const DMG_CLOCK_HZ = 4_194_304;
 const FRAME_DURATION_MS = 1000 / (DMG_CLOCK_HZ / DOTS_PER_FRAME);
 const BATTERY_FLUSH_INTERVAL_MS = 1_000;
+const MAXIMUM_CANVAS_SCALE = 8;
 
 let latestInspectionId = 0;
 let activeGameBoy: GameBoy | null = null;
@@ -51,6 +53,7 @@ let hostPaused = false;
 let emulationSpeed: EmulationSpeed = 1;
 let displayPalette: DisplayPaletteName = "classic";
 let overlayVisible = true;
+let screenEffectsVisible = true;
 let resetCounter = 0;
 
 const batteryPersistence = new BatteryPersistence(new IndexedDbBatterySaveStore(indexedDB));
@@ -65,57 +68,118 @@ if (app === null) {
 app.innerHTML = `
   <section class="shell">
     <header class="hero">
-      <p class="eyebrow">From-scratch DMG emulation</p>
-    <h1>Virtual Game Boy</h1>
-    <p class="intro">
-        Your ROM, your browser, no upload. Drop a legally obtained monochrome
-        Game Boy ROM and it runs entirely on this device.
-    </p>
+      <h1>Virtual Game Boy</h1>
+      <p class="intro">Your ROM, your browser, no upload.</p>
     </header>
-    <div class="drop-zone" id="drop-zone" data-active="false">
-      <div>
-        <p class="drop-title">Drop one <strong>.gb</strong> file here</p>
-        <p class="drop-note">ROM contents never leave this browser.</p>
-        <label class="file-label">
-          Choose ROM
-          <input id="rom-input" type="file" accept=".gb" />
-        </label>
+
+    <div class="stage">
+    <div class="cartridge-bay">
+      <div class="cartridge" id="drop-zone" data-active="false">
+        <span class="cartridge-grip" aria-hidden="true"></span>
+        <div class="cartridge-label">
+          <p class="drop-title">Drop a <strong>.gb</strong> file</p>
+          <p class="drop-note">Never leaves this device.</p>
+          <label class="file-label">
+            Choose ROM
+            <input id="rom-input" type="file" accept=".gb" />
+          </label>
+        </div>
       </div>
     </div>
+
+    <div class="console" id="console">
+      <div class="gb-device" id="gb-device">
+        <span class="gb-grooves" aria-hidden="true"></span>
+        <span class="gb-power-mark" aria-hidden="true">◀ OFF &middot; ON</span>
+        <span class="gb-dial gb-dial-contrast" aria-hidden="true"></span>
+        <span class="gb-dial gb-dial-volume" aria-hidden="true"></span>
+
+        <div class="gb-bezel">
+          <div class="gb-band" aria-hidden="true">
+            <span class="gb-band-rules"></span>
+            <span class="gb-band-caption">DOT MATRIX WITH STEREO SOUND</span>
+            <span class="gb-band-rules"></span>
+          </div>
+          <div class="gb-battery" aria-hidden="true">
+            <span class="gb-led"></span>
+            <span class="gb-battery-label">BATTERY</span>
+          </div>
+          <div class="gb-screen-slot" id="gb-screen-slot">
+          <div class="gb-glass" id="gb-glass">
+            <section class="screen-panel" id="screen-panel" hidden>
+              <div class="display-stage">
+                <canvas
+                  id="screen"
+                  width="160"
+                  height="144"
+                  role="img"
+                  aria-label="Game Boy display"
+                ></canvas>
+                <output class="performance-overlay" id="performance-overlay" aria-live="off">
+                  <span id="overlay-fps">--.- fps</span>
+                  <span id="overlay-speed">---%</span>
+                </output>
+              </div>
+            </section>
+          </div>
+          </div>
+        </div>
+
+        <p class="gb-brand" aria-hidden="true">
+          <span class="gb-brand-nintendo">Nintendo</span><span class="gb-brand-gameboy">GAME BOY</span><span class="gb-brand-tm">TM</span>
+        </p>
+
+        <div class="gb-dpad" role="group" aria-label="Directional pad">
+          <span class="gb-dpad-cross" aria-hidden="true"></span>
+          <button class="gb-arm gb-arm-up" type="button" data-button="up" aria-label="D-pad up"></button>
+          <button class="gb-arm gb-arm-right" type="button" data-button="right" aria-label="D-pad right"></button>
+          <button class="gb-arm gb-arm-down" type="button" data-button="down" aria-label="D-pad down"></button>
+          <button class="gb-arm gb-arm-left" type="button" data-button="left" aria-label="D-pad left"></button>
+          <span class="gb-dpad-dimple" aria-hidden="true"></span>
+        </div>
+
+        <div class="gb-ab" role="group" aria-label="B and A buttons">
+          <span class="gb-ab-recess" aria-hidden="true"></span>
+          <button class="gb-round gb-round-b" type="button" data-button="b" aria-label="B button"></button>
+          <button class="gb-round gb-round-a" type="button" data-button="a" aria-label="A button"></button>
+          <span class="gb-round-label gb-round-label-b" aria-hidden="true">B</span>
+          <span class="gb-round-label gb-round-label-a" aria-hidden="true">A</span>
+        </div>
+
+        <div class="gb-menu" role="group" aria-label="Select and Start buttons">
+          <button class="gb-pill gb-pill-select" type="button" data-button="select" aria-label="Select button"></button>
+          <button class="gb-pill gb-pill-start" type="button" data-button="start" aria-label="Start button"></button>
+          <span class="gb-pill-label gb-pill-label-select" aria-hidden="true">SELECT</span>
+          <span class="gb-pill-label gb-pill-label-start" aria-hidden="true">START</span>
+        </div>
+
+        <span class="gb-speaker" aria-hidden="true">
+          <i></i><i></i><i></i><i></i><i></i><i></i>
+        </span>
+        <span class="gb-jack" aria-hidden="true"></span>
+      </div>
+
+      <div class="emulator-toolbar" role="toolbar" aria-label="Emulator controls">
+        <button class="control-button control-button-primary" id="pause-toggle" type="button">Pause</button>
+        <button class="control-button" id="reset-game" type="button">Reset</button>
+        <button class="control-button" id="speed-toggle" type="button">Speed 1×</button>
+        <button class="control-button" id="palette-toggle" type="button">Palette: green</button>
+        <button class="control-button" id="overlay-toggle" type="button" aria-pressed="true">Overlay: on</button>
+        <button class="control-button" id="screen-fx-toggle" type="button" aria-pressed="true">Screen FX: on</button>
+        <button class="control-button" id="fullscreen-toggle" type="button">Fullscreen</button>
+      </div>
+    </div>
+    </div>
+
     <div class="audio-controls" aria-label="Audio controls">
       <button class="pill-button" id="audio-enable" type="button">Enable sound</button>
       <span id="audio-status">Sound is off until enabled.</span>
     </div>
-    <section class="screen-panel" id="screen-panel" hidden>
-      <div class="emulator-toolbar" role="toolbar" aria-label="Emulator controls">
-        <div class="toolbar-group">
-          <button class="control-button control-button-primary" id="pause-toggle" type="button">Pause</button>
-          <button class="control-button" id="reset-game" type="button">Reset</button>
-        </div>
-        <div class="toolbar-group toolbar-group-secondary">
-          <button class="control-button" id="speed-toggle" type="button">Speed 1×</button>
-          <button class="control-button" id="palette-toggle" type="button">Palette: green</button>
-          <button class="control-button" id="overlay-toggle" type="button" aria-pressed="true">Overlay: on</button>
-          <button class="control-button" id="fullscreen-toggle" type="button">Fullscreen</button>
-        </div>
-      </div>
-      <div class="display-stage">
-        <canvas
-          id="screen"
-          width="160"
-          height="144"
-          role="img"
-          aria-label="Game Boy display"
-        ></canvas>
-        <output class="performance-overlay" id="performance-overlay" aria-live="off">
-          <span id="overlay-fps">--.- fps</span>
-          <span id="overlay-speed">---%</span>
-        </output>
-      </div>
-      <p class="controls">
-        D-pad: arrows &middot; B/A: Z/X &middot; Start: Enter &middot; Select: Shift
-      </p>
-    </section>
+
+    <p class="keymap">
+      D-pad: arrows &middot; B/A: Z/X &middot; Start: Enter &middot; Select: Shift
+    </p>
+
     <p class="status" id="status" data-kind="neutral" role="status" aria-live="polite">
       Waiting for a ROM.
     </p>
@@ -136,6 +200,7 @@ const resetGame = requireElement<HTMLButtonElement>("#reset-game");
 const speedToggle = requireElement<HTMLButtonElement>("#speed-toggle");
 const paletteToggle = requireElement<HTMLButtonElement>("#palette-toggle");
 const overlayToggle = requireElement<HTMLButtonElement>("#overlay-toggle");
+const screenFxToggle = requireElement<HTMLButtonElement>("#screen-fx-toggle");
 const fullscreenToggle = requireElement<HTMLButtonElement>("#fullscreen-toggle");
 const performanceOverlay = requireElement<HTMLOutputElement>("#performance-overlay");
 const overlayFps = requireElement<HTMLElement>("#overlay-fps");
@@ -143,11 +208,40 @@ const overlaySpeed = requireElement<HTMLElement>("#overlay-speed");
 const pwaStatus = requireElement<HTMLElement>("#pwa-status");
 const status = requireElement<HTMLElement>("#status");
 const details = requireElement<HTMLElement>("#details");
+const consoleElement = requireElement<HTMLElement>("#console");
+const device = requireElement<HTMLElement>("#gb-device");
+const screenSlot = requireElement<HTMLElement>("#gb-screen-slot");
 const screenPanel = requireElement<HTMLElement>("#screen-panel");
 const screen = requireElement<HTMLCanvasElement>("#screen");
 const screenContext = requireCanvasContext(screen);
 screenContext.imageSmoothingEnabled = false;
 const screenImage = screenContext.createImageData(PPU_WIDTH, PPU_HEIGHT);
+
+/**
+ * The keyboard and the on-screen controls are independent sources for the same
+ * joypad, so each keeps its own bitmask and the machine always receives their
+ * union. Tracking them separately stops a keyboard release from clearing a
+ * button that a thumb is still holding, and vice versa.
+ */
+let keyboardState = 0;
+let pointerState = 0;
+
+const pointerInput = attachPointerInput(device, (pressedButtons) => {
+  pointerState = pressedButtons;
+  emitJoypadState();
+});
+
+function emitJoypadState(): void {
+  const gameBoy = activeGameBoy;
+  if (gameBoy !== null) {
+    handleJoypadState(gameBoy, keyboardState | pointerState);
+  }
+}
+
+function releaseAllInput(): void {
+  keyboardInput?.releaseAll();
+  pointerInput.releaseAll();
+}
 
 function requireElement<ElementType extends Element>(selector: string): ElementType {
   const element = document.querySelector<ElementType>(selector);
@@ -345,10 +439,8 @@ function startEmulator(gameBoy: GameBoy, fileName: string): void {
   browserAudio.reset();
   syncAudioSink();
   keyboardInput = attachKeyboardInput(window, (pressedButtons) => {
-    const currentGameBoy = activeGameBoy;
-    if (currentGameBoy !== null) {
-      handleJoypadState(currentGameBoy, pressedButtons);
-    }
+    keyboardState = pressedButtons;
+    emitJoypadState();
   });
   previousAnimationTimestamp = null;
   accumulatedFrameTimeMs = FRAME_DURATION_MS;
@@ -372,6 +464,9 @@ async function stopEmulator(): Promise<void> {
   const previousKeyboardInput = keyboardInput;
   keyboardInput = null;
   previousKeyboardInput?.dispose();
+  pointerInput.releaseAll();
+  keyboardState = 0;
+  pointerState = 0;
   previousAnimationTimestamp = null;
   accumulatedFrameTimeMs = 0;
   hostPaused = false;
@@ -379,10 +474,11 @@ async function stopEmulator(): Promise<void> {
     cancelAnimationFrame(animationFrameId);
     animationFrameId = null;
   }
-  if (document.fullscreenElement === screenPanel) {
+  if (document.fullscreenElement === consoleElement) {
     await document.exitFullscreen().catch(() => undefined);
   }
   screenPanel.hidden = true;
+  updateCanvasScale();
   updateControlState();
   if (previousGameBoy === null) {
     return;
@@ -403,7 +499,7 @@ function pauseEmulation(): void {
     return;
   }
   hostPaused = true;
-  keyboardInput?.releaseAll();
+  releaseAllInput();
   if (animationFrameId !== null) {
     cancelAnimationFrame(animationFrameId);
     animationFrameId = null;
@@ -443,7 +539,7 @@ function resetActiveGame(): void {
   if (previous === null) {
     return;
   }
-  keyboardInput?.releaseAll();
+  releaseAllInput();
   queueBatteryFlush(previous);
   previous.apu.setSampleCallback(undefined);
   previous.cartridge.resetMapper();
@@ -597,10 +693,14 @@ function animate(timestamp: number): void {
     const failedKeyboardInput = keyboardInput;
     keyboardInput = null;
     failedKeyboardInput?.dispose();
+    pointerInput.releaseAll();
+    keyboardState = 0;
+    pointerState = 0;
     hostPaused = false;
     screenPanel.hidden = true;
     browserAudio.reset();
     updateControlState();
+    updateCanvasScale();
     refreshAudioStatus();
     return;
   }
@@ -661,17 +761,31 @@ function renderFramebuffer(framebuffer: Uint8Array): void {
   screenContext.putImageData(screenImage, 0, 0);
 }
 
+/**
+ * Fits the framebuffer to the LCD at an integer multiple.
+ *
+ * The measured element is the screen slot: an invisible, device-proportional box
+ * marking the largest area the active pixels may occupy. The glass itself is
+ * then sized from the resulting multiple, so it always hugs the picture with a
+ * constant unlit border rather than stranding it in the middle of an oversized
+ * window. Measuring the slot rather than the glass is what keeps that from
+ * being a feedback loop.
+ *
+ * The multiple is published as `--integer-scale` so the glass and the pixel-grid
+ * overlay can both derive from it.
+ */
 function updateCanvasScale(): void {
-  const fullscreen = document.fullscreenElement === screenPanel;
-  const availableWidth = window.innerWidth - (fullscreen ? 48 : 64);
-  const availableHeight = fullscreen ? window.innerHeight - 190 : Number.POSITIVE_INFINITY;
-  const horizontalScale = Math.floor(availableWidth / PPU_WIDTH);
-  const verticalScale = Math.floor(availableHeight / PPU_HEIGHT);
-  const maximumScale = fullscreen ? 8 : 4;
-  const scale = Math.max(1, Math.min(maximumScale, horizontalScale, verticalScale));
+  const bounds = screenSlot.getBoundingClientRect();
+  const horizontalScale = Math.floor(bounds.width / PPU_WIDTH);
+  const verticalScale = Math.floor(bounds.height / PPU_HEIGHT);
+  const scale = Math.max(
+    1,
+    Math.min(MAXIMUM_CANVAS_SCALE, horizontalScale, verticalScale),
+  );
   screen.style.width = `${String(PPU_WIDTH * scale)}px`;
   screen.style.height = `${String(PPU_HEIGHT * scale)}px`;
   screen.dataset.integerScale = scale.toString();
+  device.style.setProperty("--integer-scale", scale.toString());
 }
 
 function setOverlayMessage(primary: string, secondary: string): void {
@@ -695,14 +809,17 @@ function updateControlState(): void {
     displayPalette === "classic" ? "Palette: green" : "Palette: gray";
   overlayToggle.textContent = overlayVisible ? "Overlay: on" : "Overlay: off";
   overlayToggle.setAttribute("aria-pressed", overlayVisible.toString());
+  screenFxToggle.textContent = screenEffectsVisible ? "Screen FX: on" : "Screen FX: off";
+  screenFxToggle.setAttribute("aria-pressed", screenEffectsVisible.toString());
   fullscreenToggle.textContent =
-    document.fullscreenElement === screenPanel ? "Exit fullscreen" : "Fullscreen";
+    document.fullscreenElement === consoleElement ? "Exit fullscreen" : "Fullscreen";
   performanceOverlay.hidden = !overlayVisible;
+  device.dataset.screenFx = screenEffectsVisible.toString();
   screenPanel.dataset.paused = hostPaused.toString();
   screenPanel.dataset.speed = emulationSpeed.toString();
   screenPanel.dataset.palette = displayPalette;
   screenPanel.dataset.overlay = overlayVisible.toString();
-  screenPanel.dataset.fullscreen = (document.fullscreenElement === screenPanel).toString();
+  screenPanel.dataset.fullscreen = (document.fullscreenElement === consoleElement).toString();
 }
 
 pauseToggle.addEventListener("click", () => {
@@ -749,11 +866,16 @@ overlayToggle.addEventListener("click", () => {
   updateControlState();
 });
 
+screenFxToggle.addEventListener("click", () => {
+  screenEffectsVisible = !screenEffectsVisible;
+  updateControlState();
+});
+
 fullscreenToggle.addEventListener("click", () => {
   const operation =
-    document.fullscreenElement === screenPanel
+    document.fullscreenElement === consoleElement
       ? document.exitFullscreen()
-      : screenPanel.requestFullscreen();
+      : consoleElement.requestFullscreen();
   void operation.catch((error: unknown) => {
     const message = error instanceof Error ? error.message : "Fullscreen request failed.";
     setStatus(`Fullscreen could not change: ${message}`, "warning");
@@ -864,7 +986,17 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 
+// The glass is sized from the device, which is sized from the viewport, so the
+// scale has to be recomputed whenever that chain settles: at startup, on
+// resize, and after fullscreen transitions. Observing the glass covers the
+// cases a resize listener misses, such as a late font or scrollbar reflow. The
+// canvas never feeds back into the glass box, so this cannot loop.
+new ResizeObserver(() => {
+  updateCanvasScale();
+}).observe(screenSlot);
+
 updateControlState();
+updateCanvasScale();
 void registerOfflineWorker().then((result) => {
   pwaStatus.dataset.state = result.state;
   pwaStatus.textContent = result.message;
