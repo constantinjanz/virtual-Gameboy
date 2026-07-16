@@ -409,6 +409,7 @@ abstract class BaseCartridge implements Cartridge {
 
   public abstract read(address: number): number;
   public abstract write(address: number, value: number): void;
+  public abstract resetMapper(): void;
 }
 
 class RomOnlyCartridge extends BaseCartridge {
@@ -440,6 +441,10 @@ class RomOnlyCartridge extends BaseCartridge {
     // HW-NOTE: A 32 KiB no-MBC ROM is directly mapped at $0000-$7FFF and has
     // no mapper registers. Writes therefore have no cartridge effect. Pan Docs,
     // "No MBC". Type $00 also has no external RAM, so $A000-$BFFF is ignored.
+  }
+
+  public resetMapper(): void {
+    // No-MBC cartridges have no mutable mapper registers.
   }
 }
 
@@ -512,6 +517,16 @@ class Mbc1Cartridge extends BaseCartridge {
       return;
     }
     this.#bankingMode = value & 0x01;
+  }
+
+  public resetMapper(): void {
+    // HW-NOTE: A browser reset is modeled as a cartridge power-on: mapper
+    // registers return to their documented initial mapping while external RAM
+    // remains battery-backed. Pan Docs, "MBC1" and "MBC1 - Registers".
+    this.#ramEnabled = false;
+    this.#lowBankRegister = 0;
+    this.#secondaryBankRegister = 0;
+    this.#bankingMode = 0;
   }
 
   private lowerRomBank(): number {
@@ -617,6 +632,19 @@ class Mbc3Cartridge extends BaseCartridge {
       this.#latchedRtc.set(this.#liveRtc);
     }
     this.#previousLatchWrite = value;
+  }
+
+  public resetMapper(): void {
+    // HW-NOTE: Pan Docs specifies the bank/register interface but not the exact
+    // battery-backed RTC latch state across a console power cycle. Mapper
+    // selection/enable/latch-edge registers reset; frozen live RTC and RAM data
+    // persist, and the visible RTC snapshot is refreshed deterministically.
+    // Pan Docs, "MBC3" and "MBC3 - Latch Clock Data".
+    this.#ramAndRtcEnabled = false;
+    this.#romBankRegister = 0;
+    this.#externalSelection = 0;
+    this.#previousLatchWrite = 0xff;
+    this.#latchedRtc.set(this.#liveRtc);
   }
 
   private readRomByte(offset: number): number {

@@ -11,7 +11,7 @@
 | 5 — Joypad | Implementation complete; acceptance pending | 791 tests; 517 ROM tests; typecheck; build; browser/Tetris pending |
 | 6 — MBC1 + MBC3 + persistence | Implementation complete; acceptance pending | 847 tests; 530 ROM checks; 13 Mooneye MBC1 ROMs; typecheck; build; browser/reload pending |
 | 7 — APU | Implementation complete; acceptance pending | 887 tests; 543 ROM checks; all 12 `dmg_sound` groups + aggregate; typecheck; build; audible browser/Tetris pending |
-| 8 — Polish | Not started | — |
+| 8 — Polish | Implementation complete; manual acceptance pending | 897 tests; 543 ROM checks; control/responsive browser smoke; controlled offline reload; typecheck; build |
 
 ## Milestone 1 — Scaffold + Cartridge
 
@@ -911,3 +911,179 @@ dist/assets/index-B2NRG8nq.js          70.69 kB │ gzip: 22.14 kB
 Automated APU, sound-ROM, regression, fixture-integrity, strict-type, and
 production-build gates pass. Audible browser output and user-supplied Tetris
 music remain open, so Milestone 7 is not marked fully accepted.
+
+## Milestone 8 - Polish + Offline PWA
+
+Implementation checkpoint on 2026-07-16. The automated Milestone 8 gates pass;
+manual checks that require a user-supplied commercial game or unrestricted
+browser audio/fullscreen remain explicitly open.
+
+### Delivered
+
+- Explicit host pause/resume and power-on reset controls. Reset constructs a
+  fresh deterministic machine while resetting mapper registers and preserving
+  battery RAM plus the frozen MBC3 RTC state.
+- 1x/2x/4x scheduler speeds with bounded catch-up debt, telemetry resets at
+  lifecycle boundaries, and complete audio detachment/muting above 1x.
+- Allocation-free classic-green/grayscale framebuffer conversion, fullscreen
+  control, and a toggleable 500 ms FPS/emulation-speed overlay.
+- A responsive one-page dark interface with visible focus/disabled states,
+  integer display scaling, local-only privacy messaging, and resilient control
+  labels/status reporting.
+- Install manifest, 192/512/maskable PNG icons, SVG favicon, theme metadata,
+  and production-only service-worker registration.
+- A dependency-free post-build generator that hashes the exact production
+  asset set, validates icon dimensions, and emits a versioned offline cache.
+  The worker does not use `skipWaiting`; activation claims only the coherent
+  current client. Exact allowlisted cache reads ignore `Vary` because Vite's
+  module requests can otherwise miss an identical precached same-origin URL.
+- A development-only control smoke covering load, pause/resume, reset,
+  speed/audio policy, palette repaint, and overlay accessibility. It is absent
+  from the production bundle.
+- A project README with setup, controls, architecture, test coverage,
+  compatibility, legal/privacy notes, and deliberately conservative accuracy
+  limitations.
+
+### Acceptance and accuracy notes
+
+- The frame scheduler, display palette, and telemetry are browser-shell logic;
+  they do not introduce wall-clock reads into the deterministic core.
+- Mapper reset behavior has focused MBC1/MBC3 tests. Cartridge RAM revisions
+  and contents survive reset, while bank/enable/mode/latch-edge registers return
+  to their power-on state.
+- The first offline probe exposed two real lifecycle problems: readiness was
+  reported before a controller existed, and cached Vite assets could miss on
+  `Vary: Origin`. Both root causes were fixed. The final production page was
+  controlled before reporting ready and reloaded fully after the preview server
+  was terminated.
+- The in-app Chromium surface refused its fullscreen request. The control's
+  failure path produced `The browser refused fullscreen mode.` with no console
+  error; successful native fullscreen still needs a normal browser manual pass.
+- Chrome removed the Lighthouse PWA category in Lighthouse 12, so a modern
+  "Lighthouse PWA pass" no longer exists and no obsolete score is claimed.
+  Chrome's replacement guidance is documented in
+  <https://developer.chrome.com/blog/update-install-criteria>. Manifest fields,
+  icon dimensions, responsive width, controller readiness, cache contents, and
+  a real server-off reload were checked directly instead.
+- The still-open user acceptance gates are unchanged: Tetris playability,
+  audible Tetris music, and a real battery-backed game reload require
+  user-supplied ROMs. No commercial ROM was downloaded or added.
+
+### Browser and PWA verification
+
+Development-only control smoke, using a generated non-commercial 32 KiB ROM:
+
+```text
+Passed: load, pause/resume, reset, 1x/2x/4x policy, palette repaint, and overlay toggle.
+Console warnings/errors: []
+```
+
+Responsive and fullscreen checks:
+
+```text
+Mobile viewport: viewportWidth=375, scrollWidth=375, shellWidth=359.2, toolbarWidth=340
+Fullscreen attempt: The browser refused fullscreen mode.
+Fullscreen failure console warnings/errors: []
+```
+
+Production service-worker gate:
+
+```text
+Online production status: Offline app shell ready. ROMs and saves remain only on this device.
+Preview server: terminated
+Offline reload: Virtual Game Boy heading and complete application shell visible
+Offline console warnings/errors: []
+```
+
+Production asset inspection:
+
+```text
+Name             : Virtual Game Boy
+Display          : standalone
+IconPurposes     : any, any, maskable
+FileCount        : 10
+HasServiceWorker : True
+HasBrowserSmoke  : False
+
+assets/audio-worklet-BWbKiVDx.js
+assets/index-CSFt1HNO.js
+assets/index-s2Uxstjj.css
+icons/icon.svg
+icons/icon-192.png
+icons/icon-512.png
+icons/icon-maskable-512.png
+index.html
+manifest.webmanifest
+service-worker.js
+```
+
+### Verification
+
+`npm.cmd run test`:
+
+```text
+> virtual-gameboy@0.1.0 test
+> vitest run
+
+
+ RUN  v4.1.10 C:/Users/saeja/OneDrive/Desktop/virtual Gameboy
+
+
+ Test Files  17 passed (17)
+      Tests  897 passed (897)
+   Start at  23:25:46
+   Duration  83.77s (transform 35.72s, setup 0ms, import 11.72s, tests 230.57s, environment 8ms)
+```
+
+`npm.cmd run test:roms`:
+
+```text
+> virtual-gameboy@0.1.0 test:roms
+> node scripts/verify-rom-fixtures.mjs && vitest run tests/roms
+
+Verified required fixtures: 15 Blargg MD5 hashes (CPU/timing plus aggregate and 12 individual DMG sound ROMs), 13 Mooneye timer ROMs, 13 Mooneye MBC1 ROMs, dmg-acid2 ROM/reference images with licenses, and 500 SingleStepTests files.
+
+ RUN  v4.1.10 C:/Users/saeja/OneDrive/Desktop/virtual Gameboy
+
+
+ Test Files  5 passed (5)
+      Tests  543 passed (543)
+   Start at  23:25:46
+   Duration  81.95s (transform 35.10s, setup 0ms, import 8.96s, tests 220.21s, environment 2ms)
+```
+
+`npm.cmd run typecheck`:
+
+```text
+> virtual-gameboy@0.1.0 typecheck
+> tsc --noEmit -p tsconfig.core.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.test.json
+```
+
+`npm.cmd run build`:
+
+```text
+> virtual-gameboy@0.1.0 build
+> npm run typecheck && vite build && node scripts/generate-service-worker.mjs
+
+
+> virtual-gameboy@0.1.0 typecheck
+> tsc --noEmit -p tsconfig.core.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.test.json
+
+vite v8.1.5 building client environment for production...
+transforming...✓ 24 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                         0.75 kB │ gzip:  0.40 kB
+dist/assets/audio-worklet-BWbKiVDx.js   4.26 kB
+dist/assets/index-s2Uxstjj.css          5.69 kB │ gzip:  2.15 kB
+dist/assets/index-CSFt1HNO.js          78.64 kB │ gzip: 24.30 kB
+
+✓ built in 450ms
+Generated service-worker.js with 10 precached resources (cache c6d0340951ac1bb6).
+```
+
+Automated control, responsive, manifest/icon, controlled-offline, exhaustive
+regression, ROM-fixture, strict-type, and production-build gates pass. Native
+fullscreen, audible browser sound, battery reload with a real game, and Tetris
+playability/music remain manual user acceptance items, so the project status
+does not overstate those results.

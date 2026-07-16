@@ -5,10 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "preview": "vite preview",
     "test": "vitest run",
     "test:roms": "node scripts/verify-rom-fixtures.mjs && vitest run tests/roms",
     "typecheck": "tsc --noEmit -p tsconfig.core.json && tsc --noEmit -p tsconfig.web.json && tsc --noEmit -p tsconfig.test.json",
-    "build": "npm run typecheck && vite build"
+    "build": "npm run typecheck && vite build && node scripts/generate-service-worker.mjs"
   },
   "devDependencies": {
     "typescript": "7.0.2",

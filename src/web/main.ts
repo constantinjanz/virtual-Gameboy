@@ -10,8 +10,22 @@ import type {
   CartridgeSizeDescriptor,
 } from "../core/types";
 import { BrowserAudio } from "./audio";
+import {
+  DISPLAY_PALETTES,
+  nextDisplayPalette,
+  paintPaletteIndices,
+} from "./display";
+import type { DisplayPaletteName } from "./display";
+import {
+  accumulateEmulationTime,
+  EmulationTelemetry,
+  maximumCatchUpFrames,
+  nextEmulationSpeed,
+} from "./emulation-state";
+import type { EmulationSpeed } from "./emulation-state";
 import { attachKeyboardInput } from "./input";
 import type { KeyboardInput } from "./input";
+import { registerOfflineWorker } from "./pwa";
 import { BatteryPersistence } from "./save-persistence";
 import { IndexedDbBatterySaveStore } from "./saves";
 import "./styles.css";
@@ -22,14 +36,7 @@ const HEADER_MINIMUM_BYTES = 0x150;
 const MAXIMUM_ROM_BYTES = 8 * 1024 * 1024;
 const DMG_CLOCK_HZ = 4_194_304;
 const FRAME_DURATION_MS = 1000 / (DMG_CLOCK_HZ / DOTS_PER_FRAME);
-const MAXIMUM_CATCH_UP_FRAMES = 4;
 const BATTERY_FLUSH_INTERVAL_MS = 1_000;
-const CLASSIC_DMG_PALETTE = [
-  [224, 248, 208],
-  [136, 192, 112],
-  [52, 104, 86],
-  [8, 24, 32],
-] as const;
 
 let latestInspectionId = 0;
 let activeGameBoy: GameBoy | null = null;
@@ -40,9 +47,15 @@ let previousAnimationTimestamp: number | null = null;
 let accumulatedFrameTimeMs = 0;
 let previousBatteryFlushTimestamp = 0;
 let inspectionQueue: Promise<void> = Promise.resolve();
+let hostPaused = false;
+let emulationSpeed: EmulationSpeed = 1;
+let displayPalette: DisplayPaletteName = "classic";
+let overlayVisible = true;
+let resetCounter = 0;
 
 const batteryPersistence = new BatteryPersistence(new IndexedDbBatterySaveStore(indexedDB));
 const browserAudio = new BrowserAudio();
+const telemetry = new EmulationTelemetry(FRAME_DURATION_MS);
 
 const app = document.querySelector<HTMLElement>("#app");
 if (app === null) {
@@ -51,33 +64,54 @@ if (app === null) {
 
 app.innerHTML = `
   <section class="shell">
-    <p class="eyebrow">Milestone 7 - Four-channel DMG audio</p>
+    <header class="hero">
+      <p class="eyebrow">From-scratch DMG emulation</p>
     <h1>Virtual Game Boy</h1>
     <p class="intro">
-      Drop a Game Boy ROM to run it entirely in this browser. The file never
-      leaves your device.
+        Your ROM, your browser, no upload. Drop a legally obtained monochrome
+        Game Boy ROM and it runs entirely on this device.
     </p>
+    </header>
     <div class="drop-zone" id="drop-zone" data-active="false">
       <div>
-        <p>Drop one <strong>.gb</strong> file here</p>
+        <p class="drop-title">Drop one <strong>.gb</strong> file here</p>
+        <p class="drop-note">ROM contents never leave this browser.</p>
         <label class="file-label">
           Choose ROM
           <input id="rom-input" type="file" accept=".gb" />
         </label>
       </div>
     </div>
-    <div class="audio-controls">
-      <button class="audio-button" id="audio-enable" type="button">Enable sound</button>
+    <div class="audio-controls" aria-label="Audio controls">
+      <button class="pill-button" id="audio-enable" type="button">Enable sound</button>
       <span id="audio-status">Sound is off until enabled.</span>
     </div>
     <section class="screen-panel" id="screen-panel" hidden>
-      <canvas
-        id="screen"
-        width="160"
-        height="144"
-        role="img"
-        aria-label="Game Boy display"
-      ></canvas>
+      <div class="emulator-toolbar" role="toolbar" aria-label="Emulator controls">
+        <div class="toolbar-group">
+          <button class="control-button control-button-primary" id="pause-toggle" type="button">Pause</button>
+          <button class="control-button" id="reset-game" type="button">Reset</button>
+        </div>
+        <div class="toolbar-group toolbar-group-secondary">
+          <button class="control-button" id="speed-toggle" type="button">Speed 1×</button>
+          <button class="control-button" id="palette-toggle" type="button">Palette: green</button>
+          <button class="control-button" id="overlay-toggle" type="button" aria-pressed="true">Overlay: on</button>
+          <button class="control-button" id="fullscreen-toggle" type="button">Fullscreen</button>
+        </div>
+      </div>
+      <div class="display-stage">
+        <canvas
+          id="screen"
+          width="160"
+          height="144"
+          role="img"
+          aria-label="Game Boy display"
+        ></canvas>
+        <output class="performance-overlay" id="performance-overlay" aria-live="off">
+          <span id="overlay-fps">--.- fps</span>
+          <span id="overlay-speed">---%</span>
+        </output>
+      </div>
       <p class="controls">
         D-pad: arrows &middot; B/A: Z/X &middot; Start: Enter &middot; Select: Shift
       </p>
@@ -86,6 +120,10 @@ app.innerHTML = `
       Waiting for a ROM.
     </p>
     <section class="details" id="details" hidden aria-live="polite"></section>
+    <footer class="footer">
+      <span>No analytics. No uploads. Saves stay in IndexedDB.</span>
+      <span id="pwa-status" data-state="loading">Checking offline support…</span>
+    </footer>
   </section>
 `;
 
@@ -93,6 +131,16 @@ const dropZone = requireElement<HTMLElement>("#drop-zone");
 const romInput = requireElement<HTMLInputElement>("#rom-input");
 const audioEnable = requireElement<HTMLButtonElement>("#audio-enable");
 const audioStatus = requireElement<HTMLElement>("#audio-status");
+const pauseToggle = requireElement<HTMLButtonElement>("#pause-toggle");
+const resetGame = requireElement<HTMLButtonElement>("#reset-game");
+const speedToggle = requireElement<HTMLButtonElement>("#speed-toggle");
+const paletteToggle = requireElement<HTMLButtonElement>("#palette-toggle");
+const overlayToggle = requireElement<HTMLButtonElement>("#overlay-toggle");
+const fullscreenToggle = requireElement<HTMLButtonElement>("#fullscreen-toggle");
+const performanceOverlay = requireElement<HTMLOutputElement>("#performance-overlay");
+const overlayFps = requireElement<HTMLElement>("#overlay-fps");
+const overlaySpeed = requireElement<HTMLElement>("#overlay-speed");
+const pwaStatus = requireElement<HTMLElement>("#pwa-status");
 const status = requireElement<HTMLElement>("#status");
 const details = requireElement<HTMLElement>("#details");
 const screenPanel = requireElement<HTMLElement>("#screen-panel");
@@ -293,20 +341,26 @@ function startEmulator(gameBoy: GameBoy, fileName: string): void {
   }
   activeGameBoy = gameBoy;
   activeFileName = fileName;
+  hostPaused = false;
   browserAudio.reset();
-  gameBoy.apu.setSampleCallback(
-    browserAudio.enabled ? browserAudio.onNativeSample : undefined,
-  );
+  syncAudioSink();
   keyboardInput = attachKeyboardInput(window, (pressedButtons) => {
-    handleJoypadState(gameBoy, pressedButtons);
+    const currentGameBoy = activeGameBoy;
+    if (currentGameBoy !== null) {
+      handleJoypadState(currentGameBoy, pressedButtons);
+    }
   });
   previousAnimationTimestamp = null;
   accumulatedFrameTimeMs = FRAME_DURATION_MS;
   previousBatteryFlushTimestamp = performance.now();
   screenPanel.hidden = false;
+  telemetry.reset(performance.now(), gameBoy.ppu.frameCounter);
   updateCanvasScale();
   screen.dataset.frameCounter = gameBoy.ppu.frameCounter.toString();
+  screen.dataset.resetCounter = resetCounter.toString();
   renderFramebuffer(gameBoy.ppu.framebuffer);
+  updateControlState();
+  resumeAudioForPolicy();
   animationFrameId = requestAnimationFrame(animate);
 }
 
@@ -320,11 +374,16 @@ async function stopEmulator(): Promise<void> {
   previousKeyboardInput?.dispose();
   previousAnimationTimestamp = null;
   accumulatedFrameTimeMs = 0;
+  hostPaused = false;
   if (animationFrameId !== null) {
     cancelAnimationFrame(animationFrameId);
     animationFrameId = null;
   }
+  if (document.fullscreenElement === screenPanel) {
+    await document.exitFullscreen().catch(() => undefined);
+  }
   screenPanel.hidden = true;
+  updateControlState();
   if (previousGameBoy === null) {
     return;
   }
@@ -336,6 +395,140 @@ async function stopEmulator(): Promise<void> {
     startEmulator(previousGameBoy, previousFileName ?? "ROM");
     throw error;
   }
+}
+
+function pauseEmulation(): void {
+  const gameBoy = activeGameBoy;
+  if (gameBoy === null || hostPaused) {
+    return;
+  }
+  hostPaused = true;
+  keyboardInput?.releaseAll();
+  if (animationFrameId !== null) {
+    cancelAnimationFrame(animationFrameId);
+    animationFrameId = null;
+  }
+  previousAnimationTimestamp = null;
+  accumulatedFrameTimeMs = 0;
+  gameBoy.apu.setSampleCallback(undefined);
+  queueBatteryFlush(gameBoy);
+  setOverlayMessage("Paused", `Speed ${emulationSpeed.toString()}×`);
+  updateControlState();
+  refreshAudioStatus();
+  void browserAudio.suspend().catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : "Unknown browser audio error.";
+    audioStatus.textContent = `Sound could not pause cleanly: ${message}`;
+  });
+  setStatus(`${activeFileName ?? "ROM"} paused.`, "neutral");
+}
+
+function resumeEmulation(): void {
+  const gameBoy = activeGameBoy;
+  if (gameBoy === null || !hostPaused) {
+    return;
+  }
+  hostPaused = false;
+  previousAnimationTimestamp = null;
+  accumulatedFrameTimeMs = FRAME_DURATION_MS;
+  telemetry.reset(performance.now(), gameBoy.ppu.frameCounter);
+  updateControlState();
+  refreshAudioStatus();
+  resumeAudioForPolicy();
+  setStatus(`${activeFileName ?? "ROM"} resumed.`, "success");
+  animationFrameId = requestAnimationFrame(animate);
+}
+
+function resetActiveGame(): void {
+  const previous = activeGameBoy;
+  if (previous === null) {
+    return;
+  }
+  keyboardInput?.releaseAll();
+  queueBatteryFlush(previous);
+  previous.apu.setSampleCallback(undefined);
+  previous.cartridge.resetMapper();
+  const replacement = new GameBoy(previous.cartridge);
+  activeGameBoy = replacement;
+  hostPaused = false;
+  resetCounter += 1;
+  if (animationFrameId !== null) {
+    cancelAnimationFrame(animationFrameId);
+  }
+  animationFrameId = null;
+  previousAnimationTimestamp = null;
+  accumulatedFrameTimeMs = FRAME_DURATION_MS;
+  browserAudio.reset();
+  telemetry.reset(performance.now(), replacement.ppu.frameCounter);
+  screen.dataset.frameCounter = replacement.ppu.frameCounter.toString();
+  screen.dataset.resetCounter = resetCounter.toString();
+  renderFramebuffer(replacement.ppu.framebuffer);
+  updateControlState();
+  refreshAudioStatus();
+  resumeAudioForPolicy();
+  setStatus(`${activeFileName ?? "ROM"} reset to the DMG power-up state.`, "success");
+  animationFrameId = requestAnimationFrame(animate);
+}
+
+function audioPlaybackAllowed(): boolean {
+  return (
+    activeGameBoy !== null &&
+    !hostPaused &&
+    emulationSpeed === 1 &&
+    document.visibilityState === "visible"
+  );
+}
+
+function syncAudioSink(): void {
+  const gameBoy = activeGameBoy;
+  if (gameBoy === null || hostPaused) {
+    return;
+  }
+  gameBoy.apu.setSampleCallback(
+    audioPlaybackAllowed() && browserAudio.enabled
+      ? browserAudio.onNativeSample
+      : undefined,
+  );
+}
+
+function resumeAudioForPolicy(): void {
+  if (!audioPlaybackAllowed()) {
+    syncAudioSink();
+    void browserAudio.suspend().catch(() => undefined);
+    return;
+  }
+  void browserAudio.resume().then(
+    () => {
+      syncAudioSink();
+      refreshAudioStatus();
+    },
+    (error: unknown) => {
+      const message = error instanceof Error ? error.message : "Unknown browser audio error.";
+      audioStatus.textContent = `Sound could not resume: ${message}`;
+    },
+  );
+}
+
+function refreshAudioStatus(): void {
+  if (browserAudio.failed) {
+    audioStatus.textContent = "AudioWorklet stopped unexpectedly. Sound can be retried.";
+    return;
+  }
+  if (activeGameBoy !== null && emulationSpeed > 1) {
+    audioStatus.textContent = `Sound is muted at ${emulationSpeed.toString()}× speed.`;
+    return;
+  }
+  if (activeGameBoy !== null && hostPaused) {
+    audioStatus.textContent = "Sound is paused with emulation.";
+    return;
+  }
+  if (!browserAudio.enabled) {
+    audioStatus.textContent = "Sound is off until enabled.";
+    return;
+  }
+  audioStatus.textContent =
+    browserAudio.mode === "shared"
+      ? "AudioWorklet is using a shared ring buffer."
+      : "AudioWorklet is using the compatible message-buffer path.";
 }
 
 function queueInspection(file: File): void {
@@ -363,20 +556,32 @@ function animate(timestamp: number): void {
   }
 
   if (previousAnimationTimestamp !== null) {
-    const elapsedMilliseconds = Math.min(timestamp - previousAnimationTimestamp, 100);
-    accumulatedFrameTimeMs +=
-      elapsedMilliseconds * browserAudio.speedMultiplier(elapsedMilliseconds);
+    const elapsedMilliseconds = timestamp - previousAnimationTimestamp;
+    const audioAdjustment =
+      emulationSpeed === 1
+        ? browserAudio.speedMultiplier(Math.min(elapsedMilliseconds, 100))
+        : 1;
+    accumulatedFrameTimeMs = accumulateEmulationTime(
+      accumulatedFrameTimeMs,
+      elapsedMilliseconds * audioAdjustment,
+      emulationSpeed,
+      FRAME_DURATION_MS,
+    );
   }
   previousAnimationTimestamp = timestamp;
 
   let framesRun = 0;
   try {
-    while (accumulatedFrameTimeMs >= FRAME_DURATION_MS && framesRun < MAXIMUM_CATCH_UP_FRAMES) {
+    while (
+      accumulatedFrameTimeMs >= FRAME_DURATION_MS &&
+      framesRun < maximumCatchUpFrames(emulationSpeed)
+    ) {
       const frameBefore = gameBoy.ppu.frameCounter;
       gameBoy.runFrame();
       if (gameBoy.ppu.frameCounter === frameBefore) {
         queueBatteryFlush(gameBoy);
         setStatus("Emulation entered STOP. Press a selected control to resume.", "warning");
+        setOverlayMessage("STOP", "Waiting for input");
         return;
       }
       accumulatedFrameTimeMs -= FRAME_DURATION_MS;
@@ -392,12 +597,24 @@ function animate(timestamp: number): void {
     const failedKeyboardInput = keyboardInput;
     keyboardInput = null;
     failedKeyboardInput?.dispose();
+    hostPaused = false;
+    screenPanel.hidden = true;
+    browserAudio.reset();
+    updateControlState();
+    refreshAudioStatus();
     return;
   }
 
   if (framesRun > 0) {
     screen.dataset.frameCounter = gameBoy.ppu.frameCounter.toString();
     renderFramebuffer(gameBoy.ppu.framebuffer);
+  }
+  const metrics = telemetry.update(timestamp, gameBoy.ppu.frameCounter);
+  if (metrics !== null) {
+    overlayFps.textContent = `${metrics.framesPerSecond.toFixed(1)} fps`;
+    overlaySpeed.textContent = `${metrics.speedPercent.toFixed(0)}%`;
+    performanceOverlay.dataset.fps = metrics.framesPerSecond.toFixed(1);
+    performanceOverlay.dataset.speedPercent = metrics.speedPercent.toFixed(0);
   }
   if (timestamp - previousBatteryFlushTimestamp >= BATTERY_FLUSH_INTERVAL_MS) {
     previousBatteryFlushTimestamp = timestamp;
@@ -424,6 +641,7 @@ function handleJoypadState(gameBoy: GameBoy, pressedButtons: number): void {
   gameBoy.setJoypadState(pressedButtons);
   if (
     activeGameBoy !== gameBoy ||
+    hostPaused ||
     !wasStopped ||
     gameBoy.cpu.stopped ||
     animationFrameId !== null
@@ -433,33 +651,123 @@ function handleJoypadState(gameBoy: GameBoy, pressedButtons: number): void {
 
   previousAnimationTimestamp = null;
   accumulatedFrameTimeMs = FRAME_DURATION_MS;
+  telemetry.reset(performance.now(), gameBoy.ppu.frameCounter);
   setStatus(`${activeFileName ?? "ROM"} resumed after joypad input.`, "success");
   animationFrameId = requestAnimationFrame(animate);
 }
 
 function renderFramebuffer(framebuffer: Uint8Array): void {
-  const rgba = screenImage.data;
-  for (let pixel = 0; pixel < framebuffer.length; pixel += 1) {
-    const shade = framebuffer[pixel];
-    const color = shade === undefined ? undefined : CLASSIC_DMG_PALETTE[shade];
-    if (color === undefined) {
-      throw new RangeError(`Framebuffer shade at pixel ${pixel.toString()} is invalid.`);
-    }
-    const output = pixel * 4;
-    rgba[output] = color[0];
-    rgba[output + 1] = color[1];
-    rgba[output + 2] = color[2];
-    rgba[output + 3] = 0xff;
-  }
+  paintPaletteIndices(framebuffer, screenImage.data, DISPLAY_PALETTES[displayPalette]);
   screenContext.putImageData(screenImage, 0, 0);
 }
 
 function updateCanvasScale(): void {
-  const horizontalScale = Math.floor((window.innerWidth - 32) / PPU_WIDTH);
-  const scale = Math.max(1, Math.min(4, horizontalScale));
+  const fullscreen = document.fullscreenElement === screenPanel;
+  const availableWidth = window.innerWidth - (fullscreen ? 48 : 64);
+  const availableHeight = fullscreen ? window.innerHeight - 190 : Number.POSITIVE_INFINITY;
+  const horizontalScale = Math.floor(availableWidth / PPU_WIDTH);
+  const verticalScale = Math.floor(availableHeight / PPU_HEIGHT);
+  const maximumScale = fullscreen ? 8 : 4;
+  const scale = Math.max(1, Math.min(maximumScale, horizontalScale, verticalScale));
   screen.style.width = `${String(PPU_WIDTH * scale)}px`;
   screen.style.height = `${String(PPU_HEIGHT * scale)}px`;
+  screen.dataset.integerScale = scale.toString();
 }
+
+function setOverlayMessage(primary: string, secondary: string): void {
+  overlayFps.textContent = primary;
+  overlaySpeed.textContent = secondary;
+  delete performanceOverlay.dataset.fps;
+  delete performanceOverlay.dataset.speedPercent;
+}
+
+function updateControlState(): void {
+  const loaded = activeGameBoy !== null;
+  pauseToggle.disabled = !loaded;
+  resetGame.disabled = !loaded;
+  speedToggle.disabled = !loaded;
+  paletteToggle.disabled = !loaded;
+  overlayToggle.disabled = !loaded;
+  fullscreenToggle.disabled = !loaded || !document.fullscreenEnabled;
+  pauseToggle.textContent = hostPaused ? "Resume" : "Pause";
+  speedToggle.textContent = `Speed ${emulationSpeed.toString()}×`;
+  paletteToggle.textContent =
+    displayPalette === "classic" ? "Palette: green" : "Palette: gray";
+  overlayToggle.textContent = overlayVisible ? "Overlay: on" : "Overlay: off";
+  overlayToggle.setAttribute("aria-pressed", overlayVisible.toString());
+  fullscreenToggle.textContent =
+    document.fullscreenElement === screenPanel ? "Exit fullscreen" : "Fullscreen";
+  performanceOverlay.hidden = !overlayVisible;
+  screenPanel.dataset.paused = hostPaused.toString();
+  screenPanel.dataset.speed = emulationSpeed.toString();
+  screenPanel.dataset.palette = displayPalette;
+  screenPanel.dataset.overlay = overlayVisible.toString();
+  screenPanel.dataset.fullscreen = (document.fullscreenElement === screenPanel).toString();
+}
+
+pauseToggle.addEventListener("click", () => {
+  if (hostPaused) {
+    resumeEmulation();
+  } else {
+    pauseEmulation();
+  }
+});
+
+resetGame.addEventListener("click", resetActiveGame);
+
+speedToggle.addEventListener("click", () => {
+  const gameBoy = activeGameBoy;
+  if (gameBoy === null) {
+    return;
+  }
+  emulationSpeed = nextEmulationSpeed(emulationSpeed);
+  previousAnimationTimestamp = null;
+  accumulatedFrameTimeMs = hostPaused ? 0 : FRAME_DURATION_MS;
+  telemetry.reset(performance.now(), gameBoy.ppu.frameCounter);
+  browserAudio.reset();
+  syncAudioSink();
+  updateControlState();
+  refreshAudioStatus();
+  resumeAudioForPolicy();
+  setStatus(
+    `Speed set to ${emulationSpeed.toString()}×.${emulationSpeed === 1 ? "" : " Sound is muted during fast-forward."}`,
+    "neutral",
+  );
+});
+
+paletteToggle.addEventListener("click", () => {
+  displayPalette = nextDisplayPalette(displayPalette);
+  const gameBoy = activeGameBoy;
+  if (gameBoy !== null) {
+    renderFramebuffer(gameBoy.ppu.framebuffer);
+  }
+  updateControlState();
+});
+
+overlayToggle.addEventListener("click", () => {
+  overlayVisible = !overlayVisible;
+  updateControlState();
+});
+
+fullscreenToggle.addEventListener("click", () => {
+  const operation =
+    document.fullscreenElement === screenPanel
+      ? document.exitFullscreen()
+      : screenPanel.requestFullscreen();
+  void operation.catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : "Fullscreen request failed.";
+    setStatus(`Fullscreen could not change: ${message}`, "warning");
+  });
+});
+
+document.addEventListener("fullscreenchange", () => {
+  updateControlState();
+  updateCanvasScale();
+});
+
+document.addEventListener("fullscreenerror", () => {
+  setStatus("The browser refused fullscreen mode.", "warning");
+});
 
 romInput.addEventListener("change", () => {
   romInput.blur();
@@ -477,12 +785,10 @@ audioEnable.addEventListener("click", () => {
   audioStatus.textContent = "Starting AudioWorklet...";
   void browserAudio.enable().then(
     () => {
-      activeGameBoy?.apu.setSampleCallback(browserAudio.onNativeSample);
       audioEnable.textContent = "Sound enabled";
-      audioStatus.textContent =
-        browserAudio.mode === "shared"
-          ? "AudioWorklet is using a shared ring buffer."
-          : "AudioWorklet is using the compatible message-buffer path.";
+      syncAudioSink();
+      refreshAudioStatus();
+      resumeAudioForPolicy();
       updateAudioTelemetry();
     },
     (error: unknown) => {
@@ -553,15 +859,13 @@ document.addEventListener("visibilitychange", () => {
     });
     return;
   }
-  void browserAudio.resume().then(
-    () => {
-      if (activeGameBoy === gameBoy && gameBoy !== null && browserAudio.enabled) {
-        gameBoy.apu.setSampleCallback(browserAudio.onNativeSample);
-      }
-    },
-    (error: unknown) => {
-      const message = error instanceof Error ? error.message : "Unknown browser audio error.";
-      audioStatus.textContent = `Sound could not resume: ${message}`;
-    },
-  );
+  if (activeGameBoy === gameBoy) {
+    resumeAudioForPolicy();
+  }
+});
+
+updateControlState();
+void registerOfflineWorker().then((result) => {
+  pwaStatus.dataset.state = result.state;
+  pwaStatus.textContent = result.message;
 });

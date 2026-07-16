@@ -181,6 +181,30 @@ describe("MBC1", () => {
     expect(multicart.read(0x4000)).toBe(0x10);
   });
 
+  it("resets mapper registers while preserving RAM and its dirty revision", () => {
+    const cartridge = createCartridge(
+      makeMapperRom({ cartridgeType: 0x03, romSize: 0x04, ramSize: 0x03 }),
+    );
+    cartridge.write(0x0000, 0x0a);
+    cartridge.write(0xa000, 0x42);
+    cartridge.write(0x2000, 0x02);
+    cartridge.write(0x4000, 0x03);
+    cartridge.write(0x6000, 0x01);
+    expect(cartridge.read(0x4000)).toBe(0x02);
+    expect(cartridge.ramDirty).toBe(true);
+    const revision = cartridge.ramRevision;
+
+    cartridge.resetMapper();
+
+    expect(cartridge.read(0x0000)).toBe(0x00);
+    expect(cartridge.read(0x4000)).toBe(0x01);
+    expect(cartridge.read(0xa000)).toBe(0xff);
+    expect(cartridge.ramRevision).toBe(revision);
+    expect(cartridge.ramDirty).toBe(true);
+    cartridge.write(0x0000, 0x0a);
+    expect(cartridge.read(0xa000)).toBe(0x42);
+  });
+
   it("rejects invalid RAM capability and large-ROM wiring combinations", () => {
     expectCartridgeError(
       () => createCartridge(makeMapperRom({ cartridgeType: 0x01, ramSize: 0x02 })),
@@ -360,6 +384,32 @@ describe("MBC3", () => {
     gameBoy.cartridge.write(0x6000, 0x00);
     gameBoy.cartridge.write(0x6000, 0x01);
     expect(gameBoy.cartridge.read(0xa000)).toBe(0x12);
+  });
+
+  it("resets mapper selection while preserving RAM and the frozen RTC domain", () => {
+    const cartridge = createCartridge(
+      makeMapperRom({ cartridgeType: 0x10, romSize: 0x02, ramSize: 0x03 }),
+    );
+    cartridge.write(0x0000, 0x0a);
+    cartridge.write(0x4000, 0x00);
+    cartridge.write(0xa000, 0x56);
+    cartridge.write(0x4000, 0x08);
+    cartridge.write(0xa000, 0x2a);
+    cartridge.write(0x2000, 0x03);
+    expect(cartridge.read(0x4000)).toBe(0x03);
+    const revision = cartridge.ramRevision;
+
+    cartridge.resetMapper();
+
+    expect(cartridge.read(0x4000)).toBe(0x01);
+    expect(cartridge.read(0xa000)).toBe(0xff);
+    expect(cartridge.ramRevision).toBe(revision);
+    cartridge.write(0x0000, 0x0a);
+    expect(cartridge.read(0xa000)).toBe(0x56);
+    cartridge.write(0x4000, 0x08);
+    cartridge.write(0x6000, 0x00);
+    cartridge.write(0x6000, 0x01);
+    expect(cartridge.read(0xa000)).toBe(0x2a);
   });
 
   it.each([

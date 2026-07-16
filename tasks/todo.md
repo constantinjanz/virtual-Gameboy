@@ -1,28 +1,30 @@
-# Milestone 7 - APU + Browser Audio
+# Milestone 8 - Polish + Offline PWA
 
-- [x] Start `codex/milestone-7` from Milestone 6 checkpoint `c73aa06`.
-- [x] Audit Pan Docs APU registers, DIV-APU sequencing, channel quirks, mixer, and DMG high-pass behavior.
-- [x] Define a pure deterministic stereo-sample callback contract with no DOM dependencies or per-cycle allocations.
-- [x] Implement NR10-NR52 register mapping, read masks, master power, wave RAM, and post-boot state.
-- [x] Implement both pulse channels, duty timers, length, envelopes, CH1 shadow-frequency sweep, and overflow behavior.
-- [x] Implement wave playback, volume shifts, active DMG wave-RAM access, and documented retrigger corruption.
-- [x] Implement noise periods, 15/7-bit LFSR operation, length, envelopes, and lock-up behavior.
-- [x] Implement NR50/NR51 stereo mixing, DAC conversion, and DMG high-pass filters.
-- [x] Wire APU stepping to the timer/MMU/GameBoy cycle path and expose deterministic audio samples.
-- [x] Implement an AudioWorklet bridge with SharedArrayBuffer ring buffer and message fallback.
-- [x] Add bounded ±0.5% buffer-fill rate control and safe browser audio gesture/lifecycle handling.
-- [x] Add focused APU, timer-edge, mixer, resampler, ring-buffer, and browser audio tests.
-- [x] Add only clearly redistributable Blargg sound fixtures; otherwise document local hash-pinned execution honestly.
-- [x] Run all unit/ROM/type/build gates plus every available browser/audio verification.
-- [x] Resolve staff review findings and record exact outputs/known sound-test failures in `PROGRESS.md`.
+- [x] Start `codex/milestone-8` from Milestone 7 checkpoint `c07b656`.
+- [x] Audit the existing browser lifecycle, control state, PWA requirements, and accuracy claims.
+- [x] Add explicit pause/resume and reset behavior without losing battery-save guarantees.
+- [x] Add 1x/2x/4x speed selection and ensure audio is detached/muted above 1x.
+- [x] Add classic-green/grayscale palette selection with allocation-free framebuffer rendering.
+- [x] Add fullscreen behavior with resilient labels and failure reporting.
+- [x] Add a toggleable FPS/emulation-speed overlay with bounded, reset-safe measurements.
+- [x] Refine the single-page dark UI across desktop, mobile, focus, disabled, and fullscreen states.
+- [x] Add a standards-compliant manifest, install icons, service worker, and versioned offline app-shell cache.
+- [x] Ensure service-worker registration/update failures are visible but never block emulation.
+- [x] Add focused pure tests for any extracted control/telemetry logic.
+- [x] Add a development-only browser smoke for controls, palette, overlay, fullscreen, and offline assets.
+- [x] Write `README.md` with honest features, architecture, controls, test results, limitations, and ROM legal note.
+- [x] Run full unit/ROM/type/build gates and verify the static production bundle.
+- [x] Run browser control/offline/PWA checks and document Lighthouse PWA-category removal.
+- [x] Record exact results and remaining manual gates in `PROGRESS.md`.
 - [x] Commit the implementation checkpoint and stop for review.
 
 ## Review
 
-Implemented all four channels, DIV-APU timing, mixing/filtering, and both
-AudioWorklet transports. Final gates: 887/887 tests, 543/543 ROM checks, all 12
-individual `dmg_sound` groups plus aggregate, strict typecheck, and production
-build. The in-app browser loaded cleanly but could not resume Web Audio; the
-bridge now fails that condition cleanly after five seconds. Audible output and
-user-supplied Tetris music remain open, as do Milestone 5's Tetris check and
-Milestone 6's real browser reload/battery-game check.
+Implementation and automated verification pass: 897/897 tests, 543/543 ROM
+checks, strict typecheck, production build, development control smoke, mobile
+width check, and a real production reload after terminating the static server.
+The embedded browser refused native fullscreen but the failure path worked.
+Chrome removed Lighthouse's PWA category, so installability/offline criteria
+were checked directly rather than claiming an obsolete score. Milestones 5-7
+still have the explicit user-supplied-game/browser-audio acceptance gaps listed
+in `PROGRESS.md`.

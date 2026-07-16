@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Virtual Game Boy icon">
+  <rect width="512" height="512" rx="112" fill="#10140f"/>
+  <rect x="116" y="58" width="280" height="396" rx="42" fill="#c9dc9f"/>
+  <rect x="148" y="94" width="216" height="180" rx="20" fill="#273120"/>
+  <rect x="174" y="120" width="164" height="128" rx="8" fill="#88c070"/>
+  <path d="M202 314h32v28h28v32h-28v28h-32v-28h-28v-32h28z" fill="#273120"/>
+  <circle cx="320" cy="336" r="21" fill="#6a365d"/>
+  <circle cx="352" cy="374" r="21" fill="#6a365d"/>
+  <rect x="260" y="410" width="56" height="10" rx="5" fill="#84936d" transform="rotate(-12 260 410)"/>
+  <rect x="324" y="396" width="56" height="10" rx="5" fill="#84936d" transform="rotate(-12 324 396)"/>
+</svg>

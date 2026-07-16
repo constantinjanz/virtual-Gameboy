@@ -36,6 +36,7 @@ export interface Cartridge {
   readonly ramSizeBytes: number;
   readonly ramDirty: boolean;
   readonly ramRevision: number;
+  resetMapper(): void;
   read(address: number): number;
   write(address: number, value: number): void;
   exportRam(): Uint8Array;
