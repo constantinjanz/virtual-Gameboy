@@ -8,3 +8,5 @@ tests/roms/vendor/
 # User-supplied commercial ROMs may be selected from the workspace root during
 # manual browser acceptance. Open-source fixtures belong under tests/roms/.
 /*.gb
+
+.vercel
