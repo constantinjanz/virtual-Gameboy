@@ -1,0 +1,23 @@
+# The production build compiles src/ and needs no test data. Excluding it keeps
+# the deploy upload small: the SingleStepTests submodule alone is ~161 MB, and
+# `npm run build` is verified to work from a fresh clone with no submodule.
+#
+# The .ts files under tests/ are NOT excluded: `npm run build` runs typecheck
+# first, and tsconfig.web.json / tsconfig.test.json include tests/browser,
+# tests/unit, tests/roms and tests/types.
+tests/fixtures
+tests/roms/vendor
+tests/roms/**/*.gb
+tests/roms/**/*.png
+
+# Never upload cartridge images. Redundant with .gitignore's /*.gb, restated
+# here because a .vercelignore replaces .gitignore for deploy uploads.
+*.gb
+*.gbc
+
+node_modules
+dist
+coverage
+docs
+tasks
+*.log
