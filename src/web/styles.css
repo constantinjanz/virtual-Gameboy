@@ -1,20 +1,59 @@
+/*
+ * Skeuomorphic DMG-01 shell.
+ *
+ * Every dimension inside .gb-device is expressed in millimetres of the real
+ * hardware through the --mm unit, which is simply the device width divided by
+ * the DMG's true 90mm width. Positions therefore read as measurements rather
+ * than as magic numbers, and the places where this shell deliberately departs
+ * from the hardware are visible as unusual millimetre values (see the LCD
+ * block).
+ *
+ * Lighting is consistent throughout: a single source above and to the left.
+ * Highlights sit on top/left edges, occlusion on bottom/right.
+ */
+
 :root {
-  color-scheme: dark;
+  color-scheme: light dark;
   font-family:
-    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
-    sans-serif;
-  background: #0b0e0a;
-  color: #edf2e8;
+    ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+    Roboto, sans-serif;
+  background: #14161c;
+  color: #dfe3ea;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-  --surface: #121710;
-  --surface-raised: #192017;
-  --line: #323c2c;
-  --line-bright: #84936d;
-  --muted: #9da995;
-  --accent: #c9dc9f;
-  --accent-ink: #17200f;
-  --focus: rgb(201 220 159 / 38%);
+
+  /* Case plastic */
+  --case-lit: #d9d7d2;
+  --case: #c2c0bc;
+  --case-mid: #b4b2ad;
+  --case-dim: #a09e99;
+  --case-edge: #8b8984;
+
+  /* Screen bezel */
+  --bezel-lit: #5c606a;
+  --bezel: #4a4d55;
+  --bezel-dim: #383b42;
+
+  /* Print */
+  --ink: #2d2f6d;
+  --stripe-magenta: #9b2256;
+  --stripe-blue: #484686;
+
+  /* Controls */
+  --button-magenta: #9d2a54;
+  --button-magenta-lit: #b8355f;
+  --button-dark: #2a2a2e;
+  --button-gray: #86858c;
+
+  /* LCD */
+  --lcd-lit: #e0f8d0;
+  --lcd-off: #47513c;
+
+  --page-ink: #dfe3ea;
+  --page-muted: #949cab;
+  --line: #2b303a;
+  --surface: #1b1f27;
+  --focus: rgb(155 205 120 / 55%);
 }
 
 * {
@@ -30,8 +69,8 @@ body {
   min-height: 100vh;
   margin: 0;
   background:
-    radial-gradient(circle at 50% -12rem, rgb(104 128 76 / 30%), transparent 40rem),
-    linear-gradient(180deg, #10140f 0, #0b0e0a 42rem);
+    radial-gradient(ellipse 90rem 40rem at 50% -8rem, rgb(88 104 72 / 26%), transparent 70%),
+    linear-gradient(180deg, #191d24 0, #101319 60rem);
 }
 
 button,
@@ -39,109 +78,179 @@ input {
   font: inherit;
 }
 
-button {
-  touch-action: manipulation;
+.shell {
+  width: min(100% - 2rem, 1180px);
+  margin: 0 auto;
+  padding: clamp(1.25rem, 3vw, 2.25rem) 0 3rem;
 }
 
-.shell {
-  width: min(100% - 2rem, 1020px);
-  margin: 0 auto;
-  padding: clamp(2.5rem, 7vw, 5.5rem) 0 2.5rem;
-}
+/* ---------------------------------------------------------------- page head */
 
 .hero {
-  max-width: 720px;
-}
-
-.eyebrow {
-  margin: 0 0 0.7rem;
-  color: #aebd98;
-  font-size: 0.72rem;
-  font-weight: 800;
-  letter-spacing: 0.18em;
-  text-transform: uppercase;
+  display: flex;
+  margin: 0 0 0.75rem;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.6rem;
 }
 
 h1 {
   margin: 0;
-  font-size: clamp(2.6rem, 9vw, 5.6rem);
-  letter-spacing: -0.065em;
-  line-height: 0.9;
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
 }
 
 .intro {
-  max-width: 59ch;
-  margin: 1.4rem 0 2.2rem;
-  color: #bdc8b3;
-  font-size: clamp(1rem, 2vw, 1.1rem);
-  line-height: 1.7;
+  margin: 0;
+  color: var(--page-muted);
+  font-size: 0.78rem;
 }
 
-.drop-zone {
+@media (max-width: 620px) {
+  .hero {
+    flex-direction: column;
+    gap: 0.15rem;
+  }
+}
+
+/* ------------------------------------------------------------------- layout */
+
+.stage {
   display: grid;
-  min-height: 190px;
-  padding: 2rem;
-  place-items: center;
-  border: 1px dashed var(--line-bright);
-  border-radius: 1.25rem;
-  background:
-    linear-gradient(135deg, rgb(201 220 159 / 5%), transparent 52%),
-    rgb(20 26 18 / 92%);
-  box-shadow: 0 24px 80px rgb(0 0 0 / 22%);
-  text-align: center;
-  transition: border-color 120ms ease, background 120ms ease, transform 120ms ease;
+  align-items: center;
+  justify-items: center;
+  gap: clamp(0.9rem, 2vw, 1.5rem);
 }
 
-.drop-zone[data-active="true"] {
-  border-color: #dff2b5;
-  background: #252f20;
-  transform: translateY(-2px);
+@media (min-width: 960px) {
+  /* Three tracks keep the console optically centred in the viewport while the
+     cartridge sits beside it, rather than pushing it off-axis. */
+  .stage {
+    grid-template-columns: 1fr auto 1fr;
+  }
+
+  .cartridge-bay {
+    grid-column: 1;
+    justify-self: end;
+  }
+
+  .console {
+    grid-column: 2;
+  }
+}
+
+/* ---------------------------------------------------------------- cartridge */
+
+.cartridge-bay {
+  perspective: 800px;
+}
+
+/* A Game Boy cartridge is 65 x 57mm — wider than it is tall — with a chamfered
+   top-right corner and grip ridges along the bottom skirt. */
+.cartridge {
+  --cart-w: clamp(158px, 21vw, 208px);
+
+  position: relative;
+  width: var(--cart-w);
+  height: calc(var(--cart-w) * 0.877);
+  padding: calc(var(--cart-w) * 0.085) calc(var(--cart-w) * 0.07)
+    calc(var(--cart-w) * 0.15);
+  border-radius: 6px 6px 6px 14px;
+  background: linear-gradient(158deg, #bcbab5 0%, #aba9a4 48%, #98968f 100%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 60%),
+    inset 0 -1px 0 rgb(0 0 0 / 22%),
+    0 14px 30px -10px rgb(0 0 0 / 60%);
+  clip-path: polygon(0 0, calc(100% - 17px) 0, 100% 17px, 100% 100%, 0 100%);
+  text-align: center;
+  transition: transform 160ms ease, box-shadow 160ms ease;
+}
+
+/* Bottom grip ridges. */
+.cartridge::after {
+  content: "";
+  position: absolute;
+  right: calc(var(--cart-w) * 0.07);
+  bottom: calc(var(--cart-w) * 0.045);
+  left: calc(var(--cart-w) * 0.07);
+  height: calc(var(--cart-w) * 0.062);
+  background: repeating-linear-gradient(
+    180deg,
+    rgb(0 0 0 / 16%) 0 1px,
+    rgb(255 255 255 / 40%) 1px 2px,
+    transparent 2px 5px
+  );
+  pointer-events: none;
+}
+
+.cartridge[data-active="true"] {
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 70%),
+    0 22px 44px -12px rgb(0 0 0 / 70%),
+    0 0 0 3px rgb(155 205 120 / 60%);
+  transform: translateY(-6px) rotateX(4deg);
+}
+
+/* Moulded grip ridges along the cartridge top. */
+.cartridge-grip {
+  position: absolute;
+  top: calc(var(--cart-w) * 0.03);
+  left: calc(var(--cart-w) * 0.07);
+  width: calc(var(--cart-w) * 0.52);
+  height: calc(var(--cart-w) * 0.032);
+  background: repeating-linear-gradient(
+    180deg,
+    rgb(0 0 0 / 18%) 0 1px,
+    rgb(255 255 255 / 42%) 1px 2px,
+    transparent 2px 4px
+  );
+}
+
+.cartridge-label {
+  padding: calc(var(--cart-w) * 0.07) calc(var(--cart-w) * 0.05);
+  border-radius: 3px;
+  background: linear-gradient(170deg, #f0eee6 0%, #dcd9cf 100%);
+  box-shadow:
+    inset 0 0 0 1px rgb(0 0 0 / 10%),
+    0 1px 2px rgb(0 0 0 / 28%);
+  color: #2f3138;
 }
 
 .drop-title {
   margin: 0;
-  color: #dce7d2;
-  font-size: 1.06rem;
+  font-size: 0.82rem;
+  font-weight: 700;
 }
 
 .drop-note {
-  margin: 0.45rem 0 1.2rem;
-  color: var(--muted);
-  font-size: 0.86rem;
-}
-
-.file-label,
-.pill-button,
-.control-button {
-  display: inline-flex;
-  min-height: 2.65rem;
-  padding: 0.65rem 1rem;
-  align-items: center;
-  justify-content: center;
-  border-radius: 999px;
-  cursor: pointer;
-  font-weight: 760;
-  transition: border-color 120ms ease, background 120ms ease, color 120ms ease,
-    transform 120ms ease;
+  margin: 0.2rem 0 0.6rem;
+  color: #6c6f79;
+  font-size: 0.66rem;
 }
 
 .file-label {
-  border: 1px solid transparent;
-  background: var(--accent);
-  color: var(--accent-ink);
+  display: inline-flex;
+  min-height: 2rem;
+  padding: 0.35rem 0.7rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--ink);
+  color: #eef0ff;
+  cursor: pointer;
+  font-size: 0.7rem;
+  font-weight: 700;
+  transition: background 120ms ease;
 }
 
-.file-label:hover,
-.control-button-primary:hover:not(:disabled) {
-  background: #d8eaae;
-  transform: translateY(-1px);
+.file-label:hover {
+  background: #3b3e8c;
 }
 
-.file-label:focus-within,
-.pill-button:focus-visible,
-.control-button:focus-visible {
+.file-label:focus-within {
   outline: 3px solid var(--focus);
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
 
 .file-label input {
@@ -149,55 +258,869 @@ h1 {
   width: 1px;
   height: 1px;
   overflow: hidden;
-  clip: rect(0 0 0 0);
   clip-path: inset(50%);
   white-space: nowrap;
 }
 
-.audio-controls {
-  display: flex;
-  min-height: 3.25rem;
-  margin-top: 0.9rem;
-  padding: 0.2rem 0.25rem;
-  align-items: center;
+/* ------------------------------------------------------------------ console */
+
+.console {
+  /* Width is bounded by the viewport on both axes so the device stays whole.
+     1.644 is the DMG's true 148/90 height ratio; the height reserve covers the
+     page head and the toolbar beneath the device. */
+  --gb-w: clamp(280px, min(92vw, calc((100dvh - 8rem) / 1.644)), 560px);
+
+  display: grid;
+  justify-items: center;
   gap: 0.85rem;
-  color: var(--muted);
-  font-size: 0.84rem;
 }
 
-.pill-button,
-.control-button {
+.console:fullscreen {
+  align-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 1rem;
+  background: radial-gradient(ellipse at 50% 30%, #23272f, #0d0f13 70%);
+
+  --gb-w: clamp(280px, min(92vw, calc((100dvh - 6rem) / 1.644)), 900px);
+}
+
+/* ------------------------------------------------------------------- device */
+
+.gb-device {
+  --mm: calc(var(--gb-w) / 90);
+  --integer-scale: 1;
+
+  position: relative;
+  width: var(--gb-w);
+  height: calc(148 * var(--mm));
+  /* The signature oversized bottom-right radius. */
+  border-radius: calc(5 * var(--mm)) calc(5 * var(--mm)) calc(19 * var(--mm))
+    calc(5 * var(--mm));
+  background:
+    linear-gradient(
+      152deg,
+      var(--case-lit) 0%,
+      var(--case) 30%,
+      var(--case-mid) 66%,
+      var(--case-dim) 100%
+    );
+  box-shadow:
+    inset 0 calc(0.35 * var(--mm)) 0 rgb(255 255 255 / 78%),
+    inset calc(0.3 * var(--mm)) 0 0 rgb(255 255 255 / 42%),
+    inset 0 calc(-0.7 * var(--mm)) 0 rgb(0 0 0 / 20%),
+    inset calc(-0.4 * var(--mm)) 0 0 rgb(0 0 0 / 12%),
+    0 calc(2 * var(--mm)) calc(3 * var(--mm)) rgb(0 0 0 / 30%),
+    0 calc(9 * var(--mm)) calc(14 * var(--mm)) -4px rgb(0 0 0 / 55%);
+}
+
+/* Fine moulding texture; kept extremely low contrast so it reads as plastic
+   rather than as noise. */
+.gb-device::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-image: repeating-linear-gradient(
+    152deg,
+    rgb(255 255 255 / 3.5%) 0 1px,
+    transparent 1px 3px
+  );
+  pointer-events: none;
+}
+
+.gb-grooves {
+  position: absolute;
+  top: calc(2.6 * var(--mm));
+  left: calc(7 * var(--mm));
+  width: calc(76 * var(--mm));
+  height: calc(2.2 * var(--mm));
+  background:
+    linear-gradient(
+      180deg,
+      rgb(0 0 0 / 26%) 0 14%,
+      rgb(255 255 255 / 78%) 14% 26%,
+      transparent 26% 58%,
+      rgb(0 0 0 / 26%) 58% 72%,
+      rgb(255 255 255 / 78%) 72% 84%,
+      transparent 84%
+    );
+  border-radius: calc(1 * var(--mm));
+}
+
+.gb-power-mark {
+  position: absolute;
+  top: calc(6.6 * var(--mm));
+  left: calc(8 * var(--mm));
+  color: rgb(66 68 76 / 78%);
+  font-size: calc(2.2 * var(--mm));
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-shadow: 0 1px 0 rgb(255 255 255 / 70%);
+}
+
+/* Volume and contrast thumbwheels peek past the case sides. */
+.gb-dial {
+  position: absolute;
+  top: calc(44 * var(--mm));
+  width: calc(2.6 * var(--mm));
+  height: calc(13 * var(--mm));
+  background: repeating-linear-gradient(
+      180deg,
+      rgb(0 0 0 / 34%) 0 1px,
+      rgb(255 255 255 / 26%) 1px 2px,
+      transparent 2px calc(0.9 * var(--mm))
+    ),
+    linear-gradient(90deg, #8f8d88, #b6b4af);
+  box-shadow: 0 calc(0.4 * var(--mm)) calc(0.8 * var(--mm)) rgb(0 0 0 / 45%);
+}
+
+.gb-dial-contrast {
+  left: calc(-1.6 * var(--mm));
+  border-radius: calc(1.3 * var(--mm)) 0 0 calc(1.3 * var(--mm));
+}
+
+.gb-dial-volume {
+  right: calc(-1.6 * var(--mm));
+  border-radius: 0 calc(1.3 * var(--mm)) calc(1.3 * var(--mm)) 0;
+}
+
+.gb-jack {
+  position: absolute;
+  bottom: calc(-0.9 * var(--mm));
+  left: calc(31 * var(--mm));
+  width: calc(11 * var(--mm));
+  height: calc(1.8 * var(--mm));
+  border-radius: 0 0 calc(0.9 * var(--mm)) calc(0.9 * var(--mm));
+  background: linear-gradient(180deg, #6f6d69, #4a4945);
+}
+
+/* -------------------------------------------------------------------- bezel */
+
+.gb-bezel {
+  position: absolute;
+  top: calc(11 * var(--mm));
+  left: calc(6 * var(--mm));
+  width: calc(78 * var(--mm));
+  height: calc(71 * var(--mm));
+  border-radius: calc(3 * var(--mm)) calc(3 * var(--mm)) calc(11 * var(--mm))
+    calc(3 * var(--mm));
+  background: linear-gradient(
+    158deg,
+    var(--bezel-lit) 0%,
+    var(--bezel) 42%,
+    var(--bezel-dim) 100%
+  );
+  box-shadow:
+    inset 0 calc(0.3 * var(--mm)) 0 rgb(255 255 255 / 16%),
+    inset 0 calc(-0.4 * var(--mm)) 0 rgb(0 0 0 / 30%),
+    0 calc(0.5 * var(--mm)) 0 rgb(255 255 255 / 45%);
+}
+
+/* Stripe band: two rules running the bezel width, broken by the caption. */
+.gb-band {
+  position: absolute;
+  top: calc(3.4 * var(--mm));
+  left: calc(4 * var(--mm));
+  display: flex;
+  width: calc(70 * var(--mm));
+  align-items: center;
+  gap: calc(1.6 * var(--mm));
+}
+
+.gb-band-rules {
+  flex: 1;
+  height: calc(1.9 * var(--mm));
+  background:
+    linear-gradient(
+      180deg,
+      var(--stripe-magenta) 0 42%,
+      transparent 42% 58%,
+      var(--stripe-blue) 58% 100%
+    );
+}
+
+.gb-band-caption {
+  flex: none;
+  color: #d7dae2;
+  font-size: calc(1.85 * var(--mm));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+/*
+ * Held to 7mm. The enlarged glass is centred on the screen slot and at a 2x
+ * multiple its left edge reaches ~7mm into the bezel, so a wider battery column
+ * would put the lamp and its label under the screen.
+ */
+.gb-battery {
+  position: absolute;
+  top: calc(28 * var(--mm));
+  left: 0;
+  display: grid;
+  width: calc(7 * var(--mm));
+  justify-items: center;
+  gap: calc(0.7 * var(--mm));
+}
+
+.gb-led {
+  width: calc(2.5 * var(--mm));
+  height: calc(2.5 * var(--mm));
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 30%, #6b3038, #43191f 70%);
+  box-shadow: inset 0 0 0 calc(0.3 * var(--mm)) rgb(0 0 0 / 45%);
+  transition: background 220ms ease, box-shadow 220ms ease;
+}
+
+.gb-battery-label {
+  color: #c8ccd6;
+  font-size: calc(1.25 * var(--mm));
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+/*
+ * The LED is driven entirely from state the emulator already publishes on
+ * #screen-panel, so no extra bookkeeping is needed: absent panel means no
+ * cartridge and a dark lamp, data-paused dims it, running lights it.
+ */
+.gb-device:has(#screen-panel:not([hidden])) .gb-led {
+  background: radial-gradient(circle at 34% 30%, #ff9a86, #e21f12 62%, #8e0f08 100%);
+  box-shadow:
+    inset 0 0 0 calc(0.3 * var(--mm)) rgb(0 0 0 / 30%),
+    0 0 calc(2.4 * var(--mm)) rgb(255 60 40 / 78%);
+}
+
+.gb-device:has(#screen-panel:not([hidden])[data-paused="true"]) .gb-led {
+  background: radial-gradient(circle at 34% 30%, #b4574c, #7e1810 68%);
+  box-shadow:
+    inset 0 0 0 calc(0.3 * var(--mm)) rgb(0 0 0 / 40%),
+    0 0 calc(1 * var(--mm)) rgb(255 60 40 / 28%);
+}
+
+/* ---------------------------------------------------------------------- LCD */
+
+/*
+ * DELIBERATE DEPARTURE FROM THE HARDWARE.
+ * A true DMG active area is ~49x44mm on a 90mm body. At the size this device
+ * can occupy in a 900px-tall viewport, staying at that scale yields a 160x144
+ * canvas at 1x — an unusably small picture. This slot allows up to 61.5mm
+ * (~25% over scale), the least enlargement that still admits a 2x multiple on
+ * an ordinary laptop. 61.5/55.35 is exactly 10:9, matching the framebuffer.
+ *
+ * The slot is invisible and never depends on the canvas; it exists purely so
+ * updateCanvasScale has a stable box to measure. Where the viewport is small
+ * enough that only 1x fits, the glass shrinks to hug the picture and the device
+ * lands back on roughly true hardware proportions by itself.
+ */
+.gb-screen-slot {
+  position: absolute;
+  top: calc(10 * var(--mm));
+  left: calc(9 * var(--mm));
+  width: calc(61.5 * var(--mm));
+  height: calc(55.35 * var(--mm));
+}
+
+.gb-glass {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  box-sizing: content-box;
+  /* Content box is exactly the canvas; the padding is the unlit LCD border. */
+  width: calc(var(--integer-scale) * 160px);
+  height: calc(var(--integer-scale) * 144px);
+  padding: calc(2 * var(--mm));
+  overflow: hidden;
+  border-radius: calc(0.8 * var(--mm));
+  background: var(--lcd-off);
+  box-shadow:
+    inset 0 calc(0.7 * var(--mm)) calc(1.4 * var(--mm)) rgb(0 0 0 / 55%),
+    inset 0 calc(-0.3 * var(--mm)) calc(0.6 * var(--mm)) rgb(255 255 255 / 8%),
+    0 0 0 calc(0.4 * var(--mm)) rgb(0 0 0 / 22%);
+  transform: translate(-50%, -50%);
+  transition: background 260ms ease;
+}
+
+/* Unlit pixels around the active area take the lightest shade of the current
+   palette, which is what the surrounding glass actually shows on hardware. */
+.gb-glass:has(> #screen-panel:not([hidden])) {
+  background: var(--lcd-lit);
+}
+
+.gb-glass:has(> #screen-panel:not([hidden])[data-palette="grayscale"]) {
+  --lcd-lit: #fff;
+}
+
+/* Glass reflection: a soft diagonal sheen from the top-left light source. */
+.gb-glass::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    148deg,
+    rgb(255 255 255 / 16%) 0%,
+    rgb(255 255 255 / 5%) 18%,
+    transparent 42%
+  );
+  pointer-events: none;
+  z-index: 3;
+}
+
+#screen-panel {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+
+.display-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+#screen {
+  display: block;
+  background: var(--lcd-lit);
+  image-rendering: pixelated;
+}
+
+/*
+ * Pixel grid. Cells are locked to --integer-scale so the lines land exactly on
+ * canvas pixel boundaries; this overlays the canvas without touching its
+ * bitmap, so nothing is blurred. Suppressed at 1x, where a 1px grid would
+ * simply darken every pixel, and when Screen FX is off.
+ */
+.display-stage::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  /* One line per canvas pixel means the grid covers half the screen at 2x, so
+     the per-line alpha has to stay very low or it reads as a mesh laid over the
+     picture instead of as the gaps between LCD cells. */
+  background-image:
+    repeating-linear-gradient(
+      90deg,
+      rgb(16 34 10 / 4.5%) 0 1px,
+      transparent 1px calc(var(--integer-scale) * 1px)
+    ),
+    repeating-linear-gradient(
+      180deg,
+      rgb(16 34 10 / 4.5%) 0 1px,
+      transparent 1px calc(var(--integer-scale) * 1px)
+    );
+  pointer-events: none;
+  z-index: 2;
+}
+
+.gb-device[data-screen-fx="false"] .display-stage::after,
+.display-stage:has(> #screen[data-integer-scale="1"])::after {
+  display: none;
+}
+
+/* Sits on the picture, so it stays as small and quiet as it can while still
+   being legible; it is switched off from the toolbar. */
+.performance-overlay {
+  position: absolute;
+  top: calc(0.6 * var(--mm));
+  right: calc(0.6 * var(--mm));
+  display: flex;
+  padding: calc(0.3 * var(--mm)) calc(0.6 * var(--mm));
+  gap: calc(0.8 * var(--mm));
+  border-radius: calc(0.5 * var(--mm));
+  background: rgb(8 24 32 / 58%);
+  color: #d8ecc2;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: calc(1.5 * var(--mm));
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  z-index: 4;
+}
+
+/* ----------------------------------------------------------------- branding */
+
+.gb-brand {
+  position: absolute;
+  top: calc(84.5 * var(--mm));
+  left: calc(8 * var(--mm));
+  display: flex;
+  margin: 0;
+  align-items: baseline;
+  gap: calc(1.4 * var(--mm));
+  color: var(--ink);
+}
+
+.gb-brand-nintendo {
+  font-size: calc(3.5 * var(--mm));
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.gb-brand-gameboy {
+  font-size: calc(5.4 * var(--mm));
+  font-style: italic;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.gb-brand-tm {
+  align-self: flex-start;
+  margin-left: calc(-0.8 * var(--mm));
+  font-size: calc(1.6 * var(--mm));
+  font-weight: 600;
+}
+
+/* ------------------------------------------------------------------ D-pad */
+
+.gb-dpad {
+  position: absolute;
+  top: calc(92 * var(--mm));
+  left: calc(7 * var(--mm));
+  width: calc(24 * var(--mm));
+  height: calc(24 * var(--mm));
+}
+
+/* The cross is drawn as two overlapping bars so the arms share one silhouette
+   and one shadow, the way a single moulded part would. */
+.gb-dpad-cross::before,
+.gb-dpad-cross::after {
+  content: "";
+  position: absolute;
+  border-radius: calc(1.2 * var(--mm));
+  background: linear-gradient(150deg, #3b3b41 0%, #2a2a2e 55%, #1d1d21 100%);
+  box-shadow:
+    inset 0 calc(0.3 * var(--mm)) 0 rgb(255 255 255 / 16%),
+    0 calc(0.8 * var(--mm)) calc(1.4 * var(--mm)) rgb(0 0 0 / 45%);
+}
+
+.gb-dpad-cross::before {
+  top: 0;
+  left: 33.5%;
+  width: 33%;
+  height: 100%;
+}
+
+.gb-dpad-cross::after {
+  top: 33.5%;
+  left: 0;
+  width: 100%;
+  height: 33%;
+}
+
+.gb-dpad-dimple {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 30%;
+  height: 30%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 34%, #1a1a1e, #2f2f34 78%);
+  box-shadow: inset 0 calc(0.35 * var(--mm)) calc(0.7 * var(--mm)) rgb(0 0 0 / 70%);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+}
+
+.gb-arm {
+  position: absolute;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+  user-select: none;
+  z-index: 3;
+}
+
+.gb-arm-up {
+  top: 0;
+  left: 33.5%;
+  width: 33%;
+  height: 40%;
+  border-radius: calc(1.2 * var(--mm)) calc(1.2 * var(--mm)) 0 0;
+}
+
+.gb-arm-down {
+  bottom: 0;
+  left: 33.5%;
+  width: 33%;
+  height: 40%;
+  border-radius: 0 0 calc(1.2 * var(--mm)) calc(1.2 * var(--mm));
+}
+
+.gb-arm-left {
+  top: 33.5%;
+  left: 0;
+  width: 40%;
+  height: 33%;
+  border-radius: calc(1.2 * var(--mm)) 0 0 calc(1.2 * var(--mm));
+}
+
+.gb-arm-right {
+  top: 33.5%;
+  right: 0;
+  width: 40%;
+  height: 33%;
+  border-radius: 0 calc(1.2 * var(--mm)) calc(1.2 * var(--mm)) 0;
+}
+
+/* Extends the hit area outward, away from the cross centre, so each arm clears
+   44px on a phone without the arms stealing one another's touches. */
+.gb-arm::before {
+  content: "";
+  position: absolute;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.gb-arm-up::before {
+  top: 0;
+  left: 50%;
+  height: 100%;
+  transform: translate(-50%, -22%);
+}
+
+.gb-arm-down::before {
+  bottom: 0;
+  left: 50%;
+  height: 100%;
+  transform: translate(-50%, 22%);
+}
+
+.gb-arm-left::before {
+  top: 50%;
+  left: 0;
+  width: 100%;
+  transform: translate(-22%, -50%);
+}
+
+.gb-arm-right::before {
+  top: 50%;
+  right: 0;
+  width: 100%;
+  transform: translate(22%, -50%);
+}
+
+/* Press state: the arm tips into the case, so the far edge darkens and a
+   contact shadow appears under the depressed end. */
+.gb-arm[data-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(180deg, rgb(0 0 0 / 42%), rgb(0 0 0 / 8%));
+}
+
+.gb-arm-down[data-pressed="true"]::after {
+  background: linear-gradient(0deg, rgb(0 0 0 / 42%), rgb(0 0 0 / 8%));
+}
+
+.gb-arm-left[data-pressed="true"]::after {
+  background: linear-gradient(90deg, rgb(0 0 0 / 42%), rgb(0 0 0 / 8%));
+}
+
+.gb-arm-right[data-pressed="true"]::after {
+  background: linear-gradient(270deg, rgb(0 0 0 / 42%), rgb(0 0 0 / 8%));
+}
+
+.gb-arm:focus-visible {
+  outline: calc(0.6 * var(--mm)) solid var(--focus);
+  outline-offset: calc(0.4 * var(--mm));
+}
+
+/* -------------------------------------------------------------- A/B buttons */
+
+.gb-ab {
+  position: absolute;
+  top: calc(88 * var(--mm));
+  right: calc(6 * var(--mm));
+  width: calc(34 * var(--mm));
+  height: calc(24 * var(--mm));
+  rotate: -24deg;
+}
+
+.gb-ab-recess {
+  position: absolute;
+  top: calc(4.2 * var(--mm));
+  left: 0;
+  width: calc(34 * var(--mm));
+  height: calc(15 * var(--mm));
+  border-radius: 999px;
+  background: linear-gradient(160deg, #a3a19c, #b9b7b2);
+  box-shadow:
+    inset 0 calc(0.6 * var(--mm)) calc(1 * var(--mm)) rgb(0 0 0 / 34%),
+    inset 0 calc(-0.4 * var(--mm)) 0 rgb(255 255 255 / 55%);
+}
+
+.gb-round {
+  position: absolute;
+  top: calc(5.2 * var(--mm));
+  width: calc(13 * var(--mm));
+  height: calc(13 * var(--mm));
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 36% 28%,
+    var(--button-magenta-lit) 0%,
+    var(--button-magenta) 52%,
+    #6f1a39 100%
+  );
+  box-shadow:
+    inset 0 calc(0.4 * var(--mm)) 0 rgb(255 255 255 / 30%),
+    inset 0 calc(-0.5 * var(--mm)) calc(0.6 * var(--mm)) rgb(0 0 0 / 30%),
+    0 calc(1.1 * var(--mm)) calc(1.6 * var(--mm)) rgb(0 0 0 / 46%);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+  transition: transform 60ms ease, box-shadow 60ms ease;
+  user-select: none;
+}
+
+.gb-round-b {
+  left: calc(1.4 * var(--mm));
+}
+
+.gb-round-a {
+  right: calc(1.4 * var(--mm));
+}
+
+.gb-round[data-pressed="true"] {
+  box-shadow:
+    inset 0 calc(0.6 * var(--mm)) calc(1 * var(--mm)) rgb(0 0 0 / 42%),
+    0 calc(0.2 * var(--mm)) calc(0.4 * var(--mm)) rgb(0 0 0 / 40%);
+  transform: translateY(calc(0.7 * var(--mm)));
+}
+
+.gb-round:focus-visible {
+  outline: calc(0.6 * var(--mm)) solid var(--focus);
+  outline-offset: calc(0.5 * var(--mm));
+}
+
+.gb-round-label {
+  position: absolute;
+  bottom: calc(1.4 * var(--mm));
+  width: calc(13 * var(--mm));
+  color: var(--ink);
+  font-size: calc(2.6 * var(--mm));
+  font-style: italic;
+  font-weight: 800;
+  text-align: center;
+}
+
+.gb-round-label-b {
+  left: calc(1.4 * var(--mm));
+}
+
+.gb-round-label-a {
+  right: calc(1.4 * var(--mm));
+}
+
+/* --------------------------------------------------- START / SELECT buttons */
+
+/* SELECT and START sit side by side on a level baseline; it is each pill that
+   is angled, not the pair. Rotating the group instead splays them diagonally,
+   which is wrong. */
+.gb-menu {
+  position: absolute;
+  top: calc(121 * var(--mm));
+  left: calc(27 * var(--mm));
+  width: calc(36 * var(--mm));
+  height: calc(11 * var(--mm));
+}
+
+.gb-pill {
+  position: absolute;
+  top: 0;
+  width: calc(14 * var(--mm));
+  height: calc(4.4 * var(--mm));
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  rotate: -24deg;
+  background: linear-gradient(168deg, #9d9ca3 0%, #86858c 55%, #6b6a71 100%);
+  box-shadow:
+    inset 0 calc(0.3 * var(--mm)) 0 rgb(255 255 255 / 45%),
+    0 calc(0.8 * var(--mm)) calc(1.2 * var(--mm)) rgb(0 0 0 / 42%);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: none;
+  transition: transform 60ms ease, box-shadow 60ms ease;
+  user-select: none;
+}
+
+.gb-pill-select {
+  left: 0;
+}
+
+.gb-pill-start {
+  right: 0;
+}
+
+/* Pills are only ~4.4mm tall, so the hit area is grown vertically to clear the
+   44px touch minimum without changing the moulding. */
+.gb-pill::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  min-width: 44px;
+  min-height: 44px;
+  width: 100%;
+  transform: translate(-50%, -50%);
+}
+
+.gb-pill[data-pressed="true"] {
+  box-shadow:
+    inset 0 calc(0.5 * var(--mm)) calc(0.8 * var(--mm)) rgb(0 0 0 / 45%),
+    0 calc(0.1 * var(--mm)) calc(0.2 * var(--mm)) rgb(0 0 0 / 35%);
+  transform: translateY(calc(0.5 * var(--mm)));
+}
+
+.gb-pill:focus-visible {
+  outline: calc(0.6 * var(--mm)) solid var(--focus);
+  outline-offset: calc(0.5 * var(--mm));
+}
+
+.gb-pill-label {
+  position: absolute;
+  top: calc(6.4 * var(--mm));
+  width: calc(14 * var(--mm));
+  color: var(--ink);
+  font-size: calc(2.1 * var(--mm));
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+
+.gb-pill-label-select {
+  left: 0;
+}
+
+.gb-pill-label-start {
+  right: 0;
+}
+
+/* ------------------------------------------------------------------ speaker */
+
+.gb-speaker {
+  position: absolute;
+  right: calc(8 * var(--mm));
+  bottom: calc(8 * var(--mm));
+  display: flex;
+  gap: calc(1.7 * var(--mm));
+  rotate: -24deg;
+}
+
+.gb-speaker i {
+  display: block;
+  width: calc(1.4 * var(--mm));
+  height: calc(10 * var(--mm));
+  border-radius: 999px;
+  background: linear-gradient(180deg, #93918c, #7e7c77);
+  box-shadow:
+    inset 0 calc(0.5 * var(--mm)) calc(0.7 * var(--mm)) rgb(0 0 0 / 62%),
+    0 calc(0.35 * var(--mm)) 0 rgb(255 255 255 / 62%);
+}
+
+/* --------------------------------------------------------- emulator toolbar */
+
+/*
+ * Kept to a single row on desktop. Two rows would push the device past the fold
+ * on a 900px-tall display: holding a 2x integer scale there needs a device at
+ * least 468px wide, i.e. 769px tall, which leaves only ~130px for everything
+ * else on the page.
+ */
+.emulator-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  max-width: min(100%, 40rem);
+  justify-content: center;
+  gap: 0.35rem;
+}
+
+.control-button,
+.pill-button {
+  display: inline-flex;
+  min-height: 2.1rem;
+  padding: 0.38rem 0.62rem;
+  align-items: center;
+  justify-content: center;
   border: 1px solid var(--line);
-  background: var(--surface-raised);
-  color: #e1ead9;
+  border-radius: 999px;
+  background: var(--surface);
+  color: #cdd4de;
+  cursor: pointer;
+  font-size: 0.74rem;
+  font-weight: 600;
+  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
 }
 
-.pill-button:hover:not(:disabled),
-.control-button:hover:not(:disabled) {
-  border-color: var(--line-bright);
-  background: #222a1f;
+.control-button:hover:not(:disabled),
+.pill-button:hover:not(:disabled) {
+  border-color: #46506080;
+  background: #242a34;
+  color: #eef2f8;
 }
 
 .control-button-primary {
-  border-color: transparent;
-  background: var(--accent);
-  color: var(--accent-ink);
+  border-color: #3f4a3a;
+  background: #2a3326;
+  color: #d5e8ad;
 }
 
-.pill-button:disabled,
-.control-button:disabled {
+.control-button:disabled,
+.pill-button:disabled {
   cursor: default;
-  opacity: 0.46;
+  opacity: 0.4;
+}
+
+.control-button:focus-visible,
+.pill-button:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.console:fullscreen .emulator-toolbar {
+  max-width: none;
+}
+
+/* ------------------------------------------------------------ page furniture */
+
+.audio-controls {
+  display: flex;
+  margin-top: clamp(1.25rem, 3vw, 2rem);
+  align-items: center;
+  justify-content: center;
+  gap: 0.7rem;
+  color: var(--page-muted);
+  font-size: 0.78rem;
+}
+
+.pill-button {
+  min-height: 2.3rem;
+}
+
+.keymap {
+  margin: 0.7rem 0 0;
+  color: #6f7889;
+  font-size: 0.74rem;
+  text-align: center;
 }
 
 .status {
-  min-height: 1.5rem;
+  min-height: 1.4rem;
   margin: 1rem 0 0;
-  color: #bdc8b3;
+  color: #b7bfcc;
+  font-size: 0.84rem;
+  text-align: center;
 }
 
 .status[data-kind="success"] {
-  color: #d5e8ad;
+  color: #cfe6a8;
 }
 
 .status[data-kind="error"] {
@@ -208,108 +1131,30 @@ h1 {
   color: #ffd694;
 }
 
-.screen-panel {
-  display: grid;
-  margin-top: 1.25rem;
-  padding: 0.85rem;
-  gap: 0.85rem;
-  border: 1px solid var(--line);
-  border-radius: 1.25rem;
-  background: #070a07;
-  box-shadow: 0 30px 100px rgb(0 0 0 / 30%);
-}
-
-.emulator-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-}
-
-.toolbar-group {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-
-.toolbar-group-secondary {
-  justify-content: flex-end;
-}
-
-.control-button {
-  min-height: 2.35rem;
-  padding: 0.48rem 0.8rem;
-  font-size: 0.79rem;
-}
-
-.display-stage {
-  position: relative;
-  display: grid;
-  min-height: 144px;
-  overflow: auto;
-  place-items: center;
-  border: 1px solid #242c20;
-  border-radius: 0.8rem;
-  background:
-    radial-gradient(circle, rgb(59 73 49 / 25%), transparent 60%),
-    #050705;
-}
-
-#screen {
-  display: block;
-  flex: none;
-  border: 1px solid #59684b;
-  background: #e0f8d0;
-  box-shadow: 0 12px 38px rgb(0 0 0 / 46%);
-  image-rendering: pixelated;
-}
-
-.performance-overlay {
-  position: absolute;
-  top: 0.65rem;
-  right: 0.65rem;
-  display: flex;
-  padding: 0.38rem 0.5rem;
-  gap: 0.5rem;
-  border: 1px solid rgb(201 220 159 / 20%);
-  border-radius: 0.45rem;
-  background: rgb(5 8 5 / 78%);
-  color: #d8e6c8;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.7rem;
-  font-variant-numeric: tabular-nums;
-  pointer-events: none;
-}
-
-.controls {
-  margin: 0;
-  color: #8e9986;
-  font-size: 0.8rem;
-  text-align: center;
-}
-
 .details {
-  margin-top: 1.25rem;
-  padding: 1.5rem;
+  width: min(100%, 640px);
+  margin: 1.5rem auto 0;
+  padding: 1.25rem;
   border: 1px solid var(--line);
-  border-radius: 1.1rem;
-  background: rgb(18 23 16 / 92%);
+  border-radius: 0.9rem;
+  background: rgb(24 28 36 / 84%);
 }
 
 .details h2 {
-  margin: 0 0 1.25rem;
-  font-size: 1.1rem;
+  margin: 0 0 1rem;
+  font-size: 0.95rem;
 }
 
 .details dl {
   display: grid;
-  grid-template-columns: minmax(9rem, 0.7fr) minmax(0, 1.3fr);
-  gap: 0.8rem 1.25rem;
+  grid-template-columns: minmax(8rem, 0.7fr) minmax(0, 1.3fr);
+  gap: 0.6rem 1rem;
   margin: 0;
+  font-size: 0.8rem;
 }
 
 .details dt {
-  color: var(--muted);
+  color: var(--page-muted);
 }
 
 .details dd {
@@ -320,80 +1165,43 @@ h1 {
 
 .footer {
   display: flex;
-  margin-top: 2.5rem;
+  width: min(100%, 900px);
+  margin: 2.5rem auto 0;
   padding-top: 1rem;
   justify-content: space-between;
   gap: 1rem;
-  border-top: 1px solid #22291f;
-  color: #7f8978;
-  font-size: 0.75rem;
+  border-top: 1px solid var(--line);
+  color: #67707f;
+  font-size: 0.72rem;
 }
 
 #pwa-status[data-state="error"] {
   color: #ffaaa4;
 }
 
-#screen-panel:fullscreen {
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  padding: 1rem;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  border: 0;
-  border-radius: 0;
-  background: #050705;
-}
+/* -------------------------------------------------------------- responsive */
 
-#screen-panel:fullscreen .display-stage {
-  min-height: 0;
-}
-
-@media (max-width: 760px) {
-  .emulator-toolbar,
-  .footer {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .toolbar-group-secondary {
-    justify-content: flex-start;
-  }
-}
-
-@media (max-width: 560px) {
+@media (max-width: 620px) {
   .shell {
-    width: min(100% - 1rem, 1020px);
-    padding-top: 2.5rem;
+    width: min(100% - 1rem, 1180px);
   }
 
-  .drop-zone {
-    min-height: 170px;
-    padding: 1.35rem;
+  /* Thumbs need more than scale fidelity gives at phone widths. */
+  .gb-dpad {
+    top: calc(90 * var(--mm));
+    width: calc(27 * var(--mm));
+    height: calc(27 * var(--mm));
   }
 
-  .audio-controls {
+  .gb-round {
+    width: calc(14.5 * var(--mm));
+    height: calc(14.5 * var(--mm));
+  }
+
+  .footer {
     align-items: flex-start;
     flex-direction: column;
-    gap: 0.45rem;
-  }
-
-  .screen-panel {
-    padding: 0.55rem;
-  }
-
-  .toolbar-group {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    width: 100%;
-  }
-
-  .details dl {
-    grid-template-columns: 1fr;
-    gap: 0.25rem;
-  }
-
-  .details dd:not(:last-child) {
-    margin-bottom: 0.75rem;
+    gap: 0.4rem;
   }
 }
 
